@@ -11,6 +11,7 @@
 package plc4x
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"regexp"
@@ -74,29 +75,21 @@ func checkClientLAN(raw, iface string) error {
 	}
 	local := c.LocalAddr().(*net.UDPAddr).IP
 	_ = c.Close()
-	via, err := interfaceOf(local)
-	if err != nil {
-		return err
-	}
-	if via != iface {
-		return fmt.Errorf("%s is reached on %s, not on %s, the LAN chosen for the device: check its address", host, via, iface)
+	want, err := ifaceIPv4(iface)
+	switch {
+	case errors.Is(err, errNoInterface):
+		return fmt.Errorf("the unit has no interface %s, the LAN chosen for the device", iface)
+	case err != nil:
+		return fmt.Errorf("the address of %s: %w", iface, err)
+	case want == nil:
+		return fmt.Errorf("%s, the LAN chosen for the device, has no IPv4 address: is the LAN on?", iface)
+	case local.To4() == nil:
+		return fmt.Errorf("%s is reached over IPv6: a LAN can be chosen for IPv4 devices only, choose Either", host)
+	case !local.Equal(want):
+		return fmt.Errorf("%s is reached from %s, not from %s (%s), the LAN chosen for the device: check its address", host, local, iface, want)
 	}
 	return nil
 }
 
-// interfaceOf names the interface that has ip.
-func interfaceOf(ip net.IP) (string, error) {
-	ifs, err := net.Interfaces()
-	if err != nil {
-		return "", err
-	}
-	for _, i := range ifs {
-		addrs, _ := i.Addrs()
-		for _, a := range addrs {
-			if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
-				return i.Name, nil
-			}
-		}
-	}
-	return "", fmt.Errorf("no interface has %s", ip)
-}
+// errNoInterface is an interface the unit does not have.
+var errNoInterface = errors.New("no such network interface")

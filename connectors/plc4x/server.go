@@ -1001,19 +1001,24 @@ func writesFromReadOnly(readOnly []string, local net.Addr) bool {
 	if !ok {
 		return false
 	}
+	if len(readOnly) == 0 {
+		return true
+	}
+	if a.IP.To4() == nil {
+		// IPv6: a link-local address names its interface; any other cannot
+		// be placed on one, so it reads only.
+		return a.Zone != "" && !slices.Contains(readOnly, a.Zone)
+	}
 	for _, name := range readOnly {
-		iface, err := net.InterfaceByName(name)
-		if err != nil {
+		ip, err := ifaceIPv4(name)
+		if errors.Is(err, errNoInterface) {
 			continue
 		}
-		addrs, err := iface.Addrs()
 		if err != nil {
 			return false // cannot tell: read only
 		}
-		for _, x := range addrs {
-			if n, ok := x.(*net.IPNet); ok && n.IP.Equal(a.IP) {
-				return false
-			}
+		if ip != nil && ip.Equal(a.IP) {
+			return false
 		}
 	}
 	return true
