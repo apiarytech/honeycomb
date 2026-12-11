@@ -265,6 +265,13 @@ type connState struct {
 
 // plc4xURL is the URL PLC4X connects to.
 func (cs *connState) plc4xURL() string {
+	u, _ := clientInterface(cs.rawURL())
+	return u
+}
+
+// rawURL is the URL the connection dials, with its interface option
+// (client_lan.go).
+func (cs *connState) rawURL() string {
 	if u := cs.dialURL.Load(); u != nil {
 		return *u
 	}
@@ -1138,7 +1145,11 @@ func (c *Connector) firstPathAnswers(ctx context.Context, cs *connState) bool {
 		tctx, cancel = context.WithTimeout(ctx, cs.ConnectTimeout)
 		defer cancel()
 	}
-	conn, err := c.manager.GetConnection(tctx, cs.URL)
+	first, iface := clientInterface(cs.URL)
+	if checkClientLAN(first, iface) != nil {
+		return false
+	}
+	conn, err := c.manager.GetConnection(tctx, first)
 	if err != nil || conn == nil {
 		return false
 	}

@@ -392,7 +392,11 @@ func startTunnel(cs *connState) (stop func(), err error) {
 	if ProtocolOf(cs.URL) != "iec-60870-5-104" {
 		return nil, nil
 	}
-	plain, remote, opts, err := tunneledURL(cs.URL)
+	withoutIface, iface := clientInterface(cs.URL)
+	if err := checkClientLAN(withoutIface, iface); err != nil {
+		return nil, err // the station is not on the LAN chosen for it (drone D-75)
+	}
+	plain, remote, opts, err := tunneledURL(withoutIface)
 	if err != nil || !opts.on {
 		return nil, err
 	}
