@@ -11,12 +11,14 @@
 package plc4x
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"testing"
 	"time"
 
 	apiModel "github.com/apache/plc4x/plc4go/pkg/api/model"
+	s7model "github.com/apache/plc4x/plc4go/protocols/s7/readwrite/model"
 	"github.com/apiarytech/honeycomb"
 	plc "github.com/apiarytech/royaljelly/iec"
 )
@@ -86,6 +88,27 @@ func TestS7ServerByPLC4XClient(t *testing.T) {
 		t.Fatalf("run false")
 	}
 
+	// Read the data block as bytes, as HMIs do: the REAL, the INT and the
+	// set-point at their offsets, big-endian.
+	br, err := conn.ReadRequestBuilder().AddTagAddress("block", "%DB1.DBB0[0..7]:BYTE").Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bres := <-br.Execute(ctx)
+	if bres.GetErr() != nil {
+		t.Fatal(bres.GetErr())
+	}
+	if code := bres.GetResponse().GetResponseCode("block"); code != apiModel.PlcResponseCode_OK {
+		t.Fatalf("block code %s", code)
+	}
+	var got []byte
+	for _, v := range bres.GetResponse().GetValue("block").GetList() {
+		got = append(got, v.GetUint8())
+	}
+	if want := []byte{0x41, 0x48, 0, 0, 0xff, 0xf9, 0, 0}; !bytes.Equal(got, want) {
+		t.Fatalf("block % x, want % x", got, want)
+	}
+
 	// Write the writable set-point.
 	wr, err := conn.WriteRequestBuilder().AddTagAddress("sp", "%DB1.DBW6:INT", int16(1234)).Build()
 	if err != nil {
@@ -117,5 +140,45 @@ func TestS7ServerByPLC4XClient(t *testing.T) {
 	}
 	if st, _ := c.Status("plc"); !st.Connected || st.Reads == 0 || st.Writes == 0 {
 		t.Fatalf("server status %+v", st)
+	}
+}
+
+// TestS7Block: a byte-block read gets each binding's bytes at its offset,
+// zeros between, bits in their byte; one that covers no binding, or is not
+// a byte read, is not answered as a block.
+func TestS7Block(t *testing.T) {
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "Level", honeycomb.TypeREAL, plc.REAL(12.5))
+	addTag(t, db, "Count", honeycomb.TypeINT, plc.INT(-7))
+	addTag(t, db, "Run", honeycomb.TypeBOOL, plc.BOOL(true))
+	addTag(t, db, "Other", honeycomb.TypeINT, plc.INT(1))
+	c := &Connector{db: db}
+	s, err := newS7Server(Connection{Name: "plc", URL: "s7://0.0.0.0", Mode: Server, Bindings: []Binding{
+		out("Level", "%DB1.DBD0:REAL"), out("Count", "%DB1.DBW6:INT"),
+		out("Run", "%DB1.DBX8.3:BOOL"), out("Other", "%DB2.DBW0:INT"),
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	db1 := func(size s7model.TransportSize, n, at uint16) s7model.S7AddressAny {
+		return s7model.NewS7AddressAny(size, n, 1, s7model.MemoryArea_DATA_BLOCKS, at, 0)
+	}
+	for _, c2 := range []struct {
+		addr s7model.S7AddressAny
+		want []byte
+		ok   bool
+	}{
+		{db1(s7model.TransportSize_BYTE, 9, 0), []byte{0x41, 0x48, 0, 0, 0, 0, 0xff, 0xf9, 0x08}, true},
+		{db1(s7model.TransportSize_WORD, 2, 2), []byte{0, 0, 0, 0}, true}, // the REAL's low half, a gap
+		{db1(s7model.TransportSize_BYTE, 2, 4), nil, false},               // only the gap
+		{db1(s7model.TransportSize_BYTE, 3, 1), []byte{0x48, 0, 0}, true}, // part of the REAL
+		{db1(s7model.TransportSize_DWORD, 1, 6), []byte{0xff, 0xf9, 0x08, 0}, true},
+		{db1(s7model.TransportSize_INT, 1, 6), nil, false},    // a typed read, not a block
+		{db1(s7model.TransportSize_BYTE, 4, 100), nil, false}, // no binding
+	} {
+		got, ok := c.s7Block(s, c2.addr)
+		if ok != c2.ok || (ok && !bytes.Equal(got, c2.want)) {
+			t.Errorf("%v x%d at %d: % x %v, want % x %v", c2.addr.GetTransportSize(), c2.addr.GetNumberOfElements(), c2.addr.GetByteAddress(), got, ok, c2.want, c2.ok)
+		}
 	}
 }

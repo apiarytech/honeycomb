@@ -24,7 +24,10 @@ package plc4x
 //   - the S7 setup-communication job with a setup-communication acknowledgement
 //     (the client's negotiated PDU size and window);
 //   - read-var jobs: each addressed item that a binding covers is returned
-//     with its tag's current value, others with "not found";
+//     with its tag's current value. A byte-block read (BYTE, CHAR, WORD or
+//     DWORD with any count, as HMIs and SCADA drivers read a data block) is
+//     answered from the bytes of every binding inside it, zeros between
+//     them; an item that covers no binding is "not found";
 //   - write-var jobs: each addressed item that an in-out binding covers is
 //     written through serverSet, others refused. A client reaching the server
 //     over a read-only interface may read but not write.
@@ -324,6 +327,9 @@ func (c *Connector) s7Read(s *s7Server, item s7.S7VarRequestParameterItem) s7.S7
 	}
 	p := s.pointFor(addr)
 	if p == nil {
+		if data, ok := c.s7Block(s, addr); ok {
+			return s7.NewS7VarPayloadDataItem(s7.DataTransportErrorCode_OK, s7.DataTransportSize_BYTE_WORD_DWORD, data)
+		}
 		return notFound()
 	}
 	raw, err := c.db.GetTagValue(p.tag)
@@ -339,6 +345,73 @@ func (c *Connector) s7Read(s *s7Server, item s7.S7VarRequestParameterItem) s7.S7
 		return notFound()
 	}
 	return s7.NewS7VarPayloadDataItem(s7.DataTransportErrorCode_OK, p.size.DataTransportSize(), data)
+}
+
+// s7BlockSizes are the transport sizes a client reads raw bytes with, and
+// their width in bytes.
+var s7BlockSizes = map[s7.TransportSize]int{
+	s7.TransportSize_BYTE: 1, s7.TransportSize_CHAR: 1,
+	s7.TransportSize_WORD: 2, s7.TransportSize_DWORD: 4,
+}
+
+// s7BlockMax caps a block read: an S7 PDU is at most 960 octets.
+const s7BlockMax = 960
+
+// s7Block answers a byte-block read: the item's bytes, each binding inside
+// them written in at its offset as s7Read encodes it, zeros where no
+// binding is. It is false when the item is not a byte-block read or covers
+// no binding.
+func (c *Connector) s7Block(s *s7Server, addr s7.S7AddressAny) ([]byte, bool) {
+	width, ok := s7BlockSizes[addr.GetTransportSize()]
+	if !ok {
+		return nil, false
+	}
+	n := int(addr.GetNumberOfElements()) * width
+	if n == 0 || n > s7BlockMax {
+		return nil, false
+	}
+	start := int(addr.GetByteAddress())
+	out := make([]byte, n)
+	covered := false
+	for i := range s.points {
+		p := &s.points[i]
+		if p.area != addr.GetArea() || (p.area == s7.MemoryArea_DATA_BLOCKS && p.db != addr.GetDbNumber()) {
+			continue
+		}
+		at := int(p.byteAddr) - start
+		if at >= n || at+int(p.size.SizeInBytes()) <= 0 {
+			continue
+		}
+		raw, err := c.db.GetTagValue(p.tag)
+		if err != nil || raw == nil {
+			covered = true // in the block, no value yet: zeros
+			continue
+		}
+		pv, err := toPlcValue(reflect.ValueOf(raw))
+		if err != nil {
+			continue
+		}
+		if p.size == s7.TransportSize_BOOL {
+			if at >= 0 {
+				covered = true
+				if pv.GetBool() {
+					out[at] |= 1 << p.bitAddr
+				}
+			}
+			continue
+		}
+		data, err := s7.DataItemSerialize(pv, p.size.DataProtocolId(), s7.ControllerType_ANY, 0)
+		if err != nil {
+			continue
+		}
+		for j, b := range data {
+			if k := at + j; k >= 0 && k < n {
+				out[k] = b
+				covered = true
+			}
+		}
+	}
+	return out, covered
 }
 
 // s7Write writes one write item's value to its tag and returns the status.
