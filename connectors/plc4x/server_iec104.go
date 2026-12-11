@@ -121,6 +121,7 @@ type iecPoint struct {
 type iecServer struct {
 	listen   string
 	readOnly []string
+	iface    string // the one interface it answers on, "" for all (D-75)
 	points   []iecPoint
 	k, w     uint16 // send window, acknowledgement window
 	// tls is IEC 62351-3's TLS (iec62351.go), nil over plain TCP; roles
@@ -146,6 +147,9 @@ func newIECServer(conn Connection) (*iecServer, error) {
 	}
 	s.listen = net.JoinHostPort(host, port)
 	s.readOnly = readOnlyInterfaces(q)
+	if s.iface, err = listenInterface(q); err != nil {
+		return nil, fmt.Errorf("plc4x: server %q: %w", conn.Name, err)
+	}
 	topts, err := parseTLS(q, host)
 	if err != nil {
 		return nil, fmt.Errorf("plc4x: server %q: %w", conn.Name, err)
@@ -227,9 +231,9 @@ func parseIECAddress(addr string) (iecPoint, error) {
 // the listener fails.
 func (c *Connector) serveIEC(ctx context.Context, cs *connState) error {
 	s := cs.server.iec
-	ln, err := net.Listen("tcp", s.listen)
+	ln, err := listenOn(ctx, s.listen, s.iface)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", s.listen, err)
+		return err
 	}
 	if s.tls != nil {
 		ln = tls.NewListener(ln, s.tls) // IEC 62351-3

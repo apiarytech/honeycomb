@@ -331,6 +331,11 @@ var errDemoted = errors.New("demoted after successive failures")
 // connect gets a PLC4X connection, within ConnectTimeout when one is set.
 // A connection that arrives after the timeout is closed.
 func (c *Connector) connect(ctx context.Context, cs *connState) (plc4go.PlcConnection, error) {
+	if u, iface := clientInterface(cs.rawURL()); iface != "" {
+		if err := checkClientLAN(u, iface); err != nil {
+			return nil, err // the device is not on the LAN chosen for it (drone D-75)
+		}
+	}
 	if cs.ConnectTimeout <= 0 {
 		return c.manager.GetConnection(ctx, cs.plc4xURL())
 	}

@@ -60,6 +60,7 @@ var ownProtocols = map[string]bool{"dnp3": true}
 type dnp3Server struct {
 	listen   string
 	readOnly []string
+	iface    string // the one interface it answers on, "" for all (D-75)
 	tls      *tls.Config
 	roles    bool
 	out      *dnp3.Outstation
@@ -84,6 +85,9 @@ func newDNP3Server(c *Connector, conn Connection) (*dnp3Server, error) {
 		return nil, fmt.Errorf("plc4x: server %q: %w", conn.Name, err)
 	}
 	s := &dnp3Server{listen: net.JoinHostPort(host, port), readOnly: readOnlyInterfaces(q)}
+	if s.iface, err = listenInterface(q); err != nil {
+		return nil, fmt.Errorf("plc4x: server %q: %w", conn.Name, err)
+	}
 	num := func(key string, def, lo, hi int) (int, error) {
 		v := q.Get(key)
 		if v == "" {
@@ -203,9 +207,9 @@ func (s *dnp3Source) Operate(p dnp3.Point, v dnp3.Value, by string) uint8 {
 // outstation records its events meanwhile.
 func (c *Connector) serveDNP3(ctx context.Context, cs *connState) error {
 	s := cs.server.dnp3
-	ln, err := net.Listen("tcp", s.listen)
+	ln, err := listenOn(ctx, s.listen, s.iface)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", s.listen, err)
+		return err
 	}
 	if s.tls != nil {
 		ln = tls.NewListener(ln, s.tls)

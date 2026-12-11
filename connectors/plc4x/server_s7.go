@@ -66,6 +66,7 @@ type s7Point struct {
 type s7Server struct {
 	listen   string
 	readOnly []string
+	iface    string // the one interface it answers on, "" for all (D-75)
 	points   []s7Point
 }
 
@@ -89,6 +90,9 @@ func newS7Server(conn Connection) (*s7Server, error) {
 	}
 	s.listen = net.JoinHostPort(host, port)
 	s.readOnly = readOnlyInterfaces(q)
+	if s.iface, err = listenInterface(q); err != nil {
+		return nil, fmt.Errorf("plc4x: server %q: %w", conn.Name, err)
+	}
 	seen := map[string]bool{}
 	for _, b := range conn.Bindings {
 		p, err := parseS7Address(b.Address)
@@ -151,9 +155,9 @@ func parseS7Address(addr string) (s7Point, error) {
 // fails.
 func (c *Connector) serveS7(ctx context.Context, cs *connState) error {
 	s := cs.server.s7
-	ln, err := net.Listen("tcp", s.listen)
+	ln, err := listenOn(ctx, s.listen, s.iface)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", s.listen, err)
+		return err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer func() {

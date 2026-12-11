@@ -34,6 +34,17 @@ package plc4x
 // read-only-interfaces: a master there reads and nothing more. Every other
 // function gets exception 01.
 //
+// A TCP server (Modbus TCP, IEC 60870-5-104, S7, DNP3) with interface=
+// answers only on that network interface (Linux: SO_BINDTODEVICE), so two
+// servers, each with its own map, can share a port on two Ethernet ports
+// (drone D-75):
+//
+//	modbus-tcp://0.0.0.0:502?default-unit-identifier=1&interface=eth0
+//	modbus-tcp://0.0.0.0:502?default-unit-identifier=1&interface=eth1
+//
+// Both must name an interface: one without answers on every interface and
+// holds the port alone.
+//
 // Modbus ASCII is served too, on a serial port like RTU: the same requests,
 // framed as ':' and hex characters, an LRC and CR LF (server_ascii.go):
 //
@@ -122,6 +133,7 @@ type server struct {
 	config   serialport.Config
 	listen   string   // TCP address, "0.0.0.0:502"
 	readOnly []string // TCP: interfaces whose masters only read
+	iface    string   // TCP: the one interface it answers on, "" for all
 	unit     uint8
 	points   map[int][]serverPoint // by area, sorted by start
 	mu       sync.Mutex            // one request at a time
@@ -212,6 +224,9 @@ func (s *server) parseURL(raw string) error {
 		s.listen = net.JoinHostPort(host, port)
 		q = u.Query()
 		s.readOnly = readOnlyInterfaces(q)
+		if s.iface, err = listenInterface(q); err != nil {
+			return err
+		}
 		if s.proto != "modbus-tcp" {
 			return nil // the unit address is Modbus's
 		}
@@ -828,9 +843,9 @@ const (
 // fails.
 func (c *Connector) serveTCP(ctx context.Context, cs *connState) error {
 	s := cs.server
-	ln, err := net.Listen("tcp", s.listen)
+	ln, err := listenOn(ctx, s.listen, s.iface)
 	if err != nil {
-		return fmt.Errorf("listen %s: %w", s.listen, err)
+		return err
 	}
 	stop := context.AfterFunc(ctx, func() { _ = ln.Close() })
 	defer func() {
@@ -922,6 +937,37 @@ func (s *server) writesFrom(local net.Addr) bool {
 	return writesFromReadOnly(s.readOnly, local)
 }
 
+// listenInterface reads the interface query parameter: the one network
+// interface a TCP server answers on, "" for all (drone D-75).
+func listenInterface(q url.Values) (string, error) {
+	name := strings.TrimSpace(q.Get("interface"))
+	if name != "" && !validInterface(name) {
+		return "", fmt.Errorf("interface %q is not a network interface name", name)
+	}
+	return name, nil
+}
+
+// listenOn listens on addr, on iface alone when one is named.
+func listenOn(ctx context.Context, addr, iface string) (net.Listener, error) {
+	ln, err := listenTCP(ctx, addr, iface)
+	if err == nil {
+		return ln, nil
+	}
+	if iface != "" {
+		return nil, fmt.Errorf("listen %s on %s: %w", addr, iface, err)
+	}
+	return nil, fmt.Errorf("listen %s: %w", addr, err)
+}
+
+// validInterface says whether name can be a Linux network interface's name:
+// 1 to 15 characters, none of them '/', ':' or white space.
+func validInterface(name string) bool {
+	if name == "" || len(name) > 15 || name == "." || name == ".." {
+		return false
+	}
+	return !strings.ContainsAny(name, "/: \t\n")
+}
+
 // readOnlyInterfaces reads the read-only-interfaces query parameter: the
 // interface names whose clients may read but not write.
 func readOnlyInterfaces(q url.Values) []string {
@@ -955,19 +1001,24 @@ func writesFromReadOnly(readOnly []string, local net.Addr) bool {
 	if !ok {
 		return false
 	}
+	if len(readOnly) == 0 {
+		return true
+	}
+	if a.IP.To4() == nil {
+		// IPv6: a link-local address names its interface; any other cannot
+		// be placed on one, so it reads only.
+		return a.Zone != "" && !slices.Contains(readOnly, a.Zone)
+	}
 	for _, name := range readOnly {
-		iface, err := net.InterfaceByName(name)
-		if err != nil {
+		ip, err := ifaceIPv4(name)
+		if errors.Is(err, errNoInterface) {
 			continue
 		}
-		addrs, err := iface.Addrs()
 		if err != nil {
 			return false // cannot tell: read only
 		}
-		for _, x := range addrs {
-			if n, ok := x.(*net.IPNet); ok && n.IP.Equal(a.IP) {
-				return false
-			}
+		if ip != nil && ip.Equal(a.IP) {
+			return false
 		}
 	}
 	return true
