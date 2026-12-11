@@ -273,6 +273,11 @@ func int32le(b []byte) int32 {
 	return int32(b[0]) | int32(b[1])<<8 | int32(b[2])<<16 | int32(b[3])<<24
 }
 
+// int16le reads a little-endian two's complement 16-bit value.
+func int16le(b []byte) int16 {
+	return int16(b[0]) | int16(b[1])<<8
+}
+
 // Control relay output block (g12v1) codes.
 const (
 	OpPulseOn  = 0x01

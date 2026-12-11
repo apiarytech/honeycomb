@@ -326,6 +326,12 @@ func TestSignedCodecs(t *testing.T) {
 			t.Errorf("int32le(% x) = %d, want %d", want, got, v)
 		}
 	}
+	for _, v := range []int16{0, 1, -1, -123, 32767, -32768} {
+		b := binary.LittleEndian.AppendUint16(nil, uint16(v))
+		if got := int16le(b); got != v {
+			t.Errorf("int16le(% x) = %d, want %d", b, got, v)
+		}
+	}
 	for _, at := range []time.Time{time.UnixMilli(0).UTC(), time.Date(2026, 11, 15, 12, 34, 56, 789e6, time.UTC), time.UnixMilli(1<<47 - 1).UTC()} {
 		if got := Time48(time48(at)); !got.Equal(at) {
 			t.Errorf("Time48(time48(%v)) = %v", at, got)
