@@ -580,7 +580,7 @@ func (s *session) command(fc uint8, h Header, idx uint16, obj []byte, selectOK b
 	case [2]uint8{41, 1}:
 		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: float64(int32le(obj[:4])), Online: true, Time: time.Now()}
 	case [2]uint8{41, 2}:
-		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: float64(int16(binary.LittleEndian.Uint16(obj[:2]))), Online: true, Time: time.Now()}
+		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: float64(int16le(obj[:2])), Online: true, Time: time.Now()}
 	case [2]uint8{41, 3}:
 		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: float64(math.Float32frombits(binary.LittleEndian.Uint32(obj[:4]))), Online: true, Time: time.Now()}
 	case [2]uint8{41, 4}:
