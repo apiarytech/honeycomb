@@ -14,6 +14,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"math"
 	"net"
 	"sync"
 	"testing"
@@ -332,5 +333,33 @@ func TestSignedCodecs(t *testing.T) {
 	}
 	if got := Time48([]byte{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF}); got.UnixMilli() != 1<<48-1 {
 		t.Errorf("the largest time48 reads as %d", got.UnixMilli())
+	}
+}
+
+// Every analog output block variation commands an analog output: g41v1
+// (32-bit), g41v2 (16-bit), g41v3 (single) and g41v4 (double, as opendnp3
+// masters send by default), each echoed with its status.
+func TestAnalogOutputVariations(t *testing.T) {
+	_, src, m := setup(t, true)
+	f64 := func(v float64) []byte { return binary.LittleEndian.AppendUint64(nil, math.Float64bits(v)) }
+	for _, c := range []struct {
+		v    uint8
+		val  []byte
+		want float64
+	}{
+		{1, binary.LittleEndian.AppendUint32(nil, uint32(0xFFFFFF85)), -123},
+		{2, binary.LittleEndian.AppendUint16(nil, uint16(0xFF85)), -123},
+		{3, f32(47.25), 47.25},
+		{4, f64(1234.5678), 1234.5678},
+	} {
+		obj := append([]byte{41, c.v, qIndex16, 1, 0, 2, 0}, c.val...)
+		obj = append(obj, 0)
+		r, err := m.Request(FuncDirectOperate, obj)
+		if err != nil || status(r) != StatusSuccess {
+			t.Fatalf("g41v%d: %d %v", c.v, status(r), err)
+		}
+		if v, _ := src.Read(Point{Kind: AnalogOutput, Index: 2}); v.Number != c.want {
+			t.Errorf("g41v%d: the analog output is %v, want %v", c.v, v.Number, c.want)
+		}
 	}
 }

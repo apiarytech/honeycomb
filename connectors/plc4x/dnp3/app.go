@@ -94,7 +94,9 @@ var objectSize = map[[2]uint8]int{
 	{40, 3}: 5,  // single-precision analog output status with flag
 	{12, 1}: 11, // control relay output block
 	{41, 1}: 5,  // 32-bit analog output block
+	{41, 2}: 3,  // 16-bit analog output block
 	{41, 3}: 5,  // single-precision analog output block
+	{41, 4}: 9,  // double-precision analog output block
 	{50, 1}: 6,  // time and date
 }
 

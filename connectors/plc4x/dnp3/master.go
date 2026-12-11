@@ -203,7 +203,7 @@ func Measurements(hs []Header) []Measurement {
 				ms.Online, ms.Number, ms.Time = o[0]&flagOnline != 0, float64(int32le(o[1:5])), Time48(o[5:11])
 			case [2]uint8{32, 7}:
 				ms.Online, ms.Number, ms.Time = o[0]&flagOnline != 0, float64(math.Float32frombits(binary.LittleEndian.Uint32(o[1:5]))), Time48(o[5:11])
-			case [2]uint8{12, 1}, [2]uint8{41, 1}, [2]uint8{41, 3}:
+			case [2]uint8{12, 1}, [2]uint8{41, 1}, [2]uint8{41, 2}, [2]uint8{41, 3}, [2]uint8{41, 4}:
 				ms.Status = o[len(o)-1]
 			default:
 				continue

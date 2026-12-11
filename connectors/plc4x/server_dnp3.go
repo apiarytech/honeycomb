@@ -23,7 +23,8 @@ package plc4x
 //   - AI:3 an analog input in single precision (g30v5, events g32v7);
 //   - AI32:4 a 32-bit analog input (g30v1, events g32v3);
 //   - BO:0 a binary output (status g10v2; commanded with a CROB, g12v1);
-//   - AO:1 an analog output (status g40v3; commanded with g41v1 or g41v3).
+//   - AO:1 an analog output (status g40v3; commanded with g41v1, g41v2, g41v3
+//     or g41v4).
 //
 // An input's class is 1 by default (1 to 3; 0 sends no events); its events
 // carry the tag's own time and wait in a buffer of events until a master

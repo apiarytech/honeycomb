@@ -32,7 +32,7 @@ const (
 	AnalogInput              // single precision: g30v5, events g32v7
 	AnalogInt                // 32-bit: g30v1, events g32v3
 	BinaryOutput             // status g10v2, commanded with g12v1
-	AnalogOutput             // status g40v3, commanded with g41v1 or g41v3
+	AnalogOutput             // status g40v3, commanded with g41v1 to g41v4
 )
 
 // Point is one point of the outstation.
@@ -579,8 +579,12 @@ func (s *session) command(fc uint8, h Header, idx uint16, obj []byte, selectOK b
 		p, v = Point{Kind: BinaryOutput, Index: idx}, Value{Bool: on, Online: true, Time: time.Now()}
 	case [2]uint8{41, 1}:
 		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: float64(int32le(obj[:4])), Online: true, Time: time.Now()}
+	case [2]uint8{41, 2}:
+		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: float64(int16(binary.LittleEndian.Uint16(obj[:2]))), Online: true, Time: time.Now()}
 	case [2]uint8{41, 3}:
 		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: float64(math.Float32frombits(binary.LittleEndian.Uint32(obj[:4]))), Online: true, Time: time.Now()}
+	case [2]uint8{41, 4}:
+		p, v = Point{Kind: AnalogOutput, Index: idx}, Value{Number: math.Float64frombits(binary.LittleEndian.Uint64(obj[:8])), Online: true, Time: time.Now()}
 	default:
 		return StatusNotSupported
 	}
