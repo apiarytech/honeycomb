@@ -403,7 +403,7 @@ var capabilities = map[string]Capabilities{
 	"modbus-ascii":    {Server: true, Note: "server: a Modbus ASCII slave on a serial port"},
 	"modbus-rtu":      {Server: true, Note: "server: a Modbus RTU slave on a serial port"},
 	"modbus-tcp":      {Server: true, Note: "server: a Modbus TCP server"},
-	"opcua":           {Subscribe: true, Events: true},
+	"opcua":           {Subscribe: true, Events: true, Server: true, Note: "server: an OPC UA server over UA TCP (Browse, Read, Write, data change subscriptions; security None and Basic256Sha256 sign / sign-encrypt; anonymous and user name logins)"},
 	"profinet":        {Subscribe: true, Events: true, Note: "Profinet IO controller over raw Ethernet (Linux, CAP_NET_RAW): needs the device's GSDML (gsd-directory option); tags are <slot>.<subslot>.INPUT|OUTPUT.<index>:<TYPE> in the cyclic process image, which subscriptions poll; the device's alarms arrive on ALARM, ALARM:<slot> or ALARM:<slot>.<subslot> tags in Event mode, as a struct, on a connection of their own"},
 	"s7":              {Subscribe: true, Events: true, Browse: true, Server: true, Note: "server: an S7 server over ISO-on-TCP (read/write var on DB, M, I, Q); as a client, subscriptions and browsing only on PLCs with user-data services"},
 	"slmp":            {Subscribe: true, Events: true},

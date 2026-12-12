@@ -21,4 +21,4 @@ require (
 // Develop against the honeycomb checkout in this repository.
 replace github.com/apiarytech/honeycomb => ../..
 
-replace github.com/apache/plc4x/plc4go => github.com/apiarytech/plc4x/plc4go v0.0.0-20261125014655-9f856fcac6f5
+replace github.com/apache/plc4x/plc4go => github.com/apiarytech/plc4x/plc4go v0.0.0-20261212230656-82b60c3e4f7d
