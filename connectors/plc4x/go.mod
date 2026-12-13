@@ -6,6 +6,7 @@ require (
 	github.com/apache/plc4x/plc4go v0.0.0-20261012073005-2b1095c45dbc
 	github.com/apiarytech/honeycomb v0.4.0
 	github.com/apiarytech/royaljelly v0.4.0
+	github.com/apiarytech/waggle v0.0.0-20261213040322-fc3dc906710e
 )
 
 require (

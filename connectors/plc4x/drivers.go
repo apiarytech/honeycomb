@@ -19,6 +19,7 @@ import (
 	plc4go "github.com/apache/plc4x/plc4go/pkg/api"
 	"github.com/apache/plc4x/plc4go/pkg/api/config"
 	"github.com/apache/plc4x/plc4go/pkg/api/drivers"
+	"github.com/apache/plc4x/plc4go/pkg/api/drivers/ccsds"
 )
 
 // registerFunc registers one PLC4X driver, and the transports it needs, with
@@ -27,7 +28,7 @@ type registerFunc func(plc4go.PlcDriverManager, ...config.WithOption) plc4go.Plc
 
 var allDrivers = []registerFunc{
 	drivers.RegisterAbEthDriver, drivers.RegisterAdsDriver, drivers.RegisterBacnetDriver,
-	drivers.RegisterCanopenDriver, drivers.RegisterCBusDriver, drivers.RegisterEipDriver, drivers.RegisterLogixDriver,
+	drivers.RegisterCanopenDriver, ccsds.Register, drivers.RegisterCBusDriver, drivers.RegisterEipDriver, drivers.RegisterLogixDriver,
 	drivers.RegisterFirmataDriver, drivers.RegisterIec608705104Driver, drivers.RegisterKnxDriver,
 	drivers.RegisterModbusTcpDriver, drivers.RegisterModbusRtuDriver, drivers.RegisterModbusAsciiDriver,
 	drivers.RegisterOpcuaDriver, drivers.RegisterProfinetDriver, drivers.RegisterS7Driver, drivers.RegisterSlmpDriver, drivers.RegisterUmasDriver,

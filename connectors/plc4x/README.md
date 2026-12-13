@@ -4,7 +4,7 @@ Exchanges field-device data with a honeycomb `TagDatabase` using
 [Apache PLC4X](https://plc4x.apache.org) (Go). PLC4X supplies the protocol
 drivers: S7, Modbus TCP/RTU/ASCII, EtherNet/IP, Logix, ADS, OPC UA, BACnet/IP,
 KNXnet/IP, C-Bus, CANopen, Profinet IO, Firmata, IEC 60870-5-104, SLMP and
-UMAS.
+UMAS, and CCSDS space packets with PUS-C for spacecraft (see Spacecraft below).
 
 ```go
 import "github.com/apiarytech/honeycomb/connectors/plc4x"
@@ -297,11 +297,45 @@ All optional; the zero value is the behaviour above.
 browses and has a server here; `Browse(ctx, url, query)` lists a device's
 addresses for the drivers that browse.
 
+## Spacecraft (CCSDS space packets, PUS-C)
+
+The `ccsds` driver (apiarytech/plc4x, built on
+[waggle](https://github.com/apiarytech/waggle)) talks to a spacecraft, or its
+simulator, as ground software does: CCSDS space packets carrying ECSS PUS-C
+telecommands and telemetry, over TCP or UDP.
+
+```
+ccsds:tcp://10.0.0.9:10025?apid=100&source-id=1
+ccsds:udp://10.0.0.9:10015?apid=100&crc=false&time=cds
+```
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `apid` | required | The application process the telecommands go to, 0 to 2046 (decimal or `0x` hex) |
+| `source-id` | 1 | This ground station's source ID: telemetry answers addressed to it |
+| `request-timeout-ms` | 2000 | How long a request waits for its report |
+| `test-on-connect` | true | Run the are-you-alive test (TC[17,1]) when connecting |
+| `crc`, `time`, `param-id-size`, `count-size`, `failure-code-size` | CRC on, CUC 4.2, 2, 1, 2 | The mission's packet layout: `time` is `cuc<C>.<F>`, `cds`, `cds-us` or `cds-ps`; the sizes are 1, 2 or 4 bytes |
+
+| Binding address | Reads | Writes |
+|-----------------|-------|--------|
+| `PARAM:<id>:<type>` | the on-board parameter, TC[20,1] → TM[20,2] (every polled parameter in one request) | TC[20,3], acknowledged on completion |
+| `ALIVE` | TRUE when the spacecraft answers the are-you-alive test, FALSE on timeout | no |
+
+`<type>` is the parameter's type on board, which sets its size in the
+packet: `BOOL`, `USINT`, `UINT`, `UDINT`, `ULINT`, `SINT`, `INT`, `DINT`,
+`LINT`, `REAL` or `LREAL`. The driver cannot subscribe, so a connection
+polls. A failure report from the spacecraft becomes the tag's quality (an
+unknown parameter NOT_FOUND, a read-only one ACCESS_DENIED, a value out of
+range INVALID_DATA). There is no server side yet.
+
 ## Why a separate module
 
 - Applications that do not talk to field devices do not download or compile PLC4X.
 - PLC4X is Apache-2.0 licensed. Under honeycomb's GPLv3 option the combination is
   license-compatible; keeping it separate keeps the core's dependency list clean.
+- The `ccsds` driver links waggle, which is GPL v3 or a commercial licence from
+  ApiaryTech, like honeycomb.
 - PLC4X publishes no tagged Go module releases, so it is pinned to a `develop`
   commit (pseudo-version in `go.mod`). Upgrading it only touches this module.
 
