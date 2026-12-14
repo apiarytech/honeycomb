@@ -393,6 +393,7 @@ var capabilities = map[string]Capabilities{
 	"ads":             {Subscribe: true, Events: true, Browse: true},
 	"bacnet-ip":       {Subscribe: true, Events: true},
 	"c-bus":           {Subscribe: true, Events: true, Browse: true},
+	"ccsds":           {Note: "CCSDS space packets with PUS-C (waggle) over TCP or UDP, to a spacecraft or its simulator: PARAM:<id>:<type> tags are on-board parameters read with TC[20,1] and written with TC[20,3]; ALIVE is the are-you-alive test (TC[17,1]); polled, no subscriptions; no server yet"},
 	"canopen":         {Subscribe: true, Events: true, Note: "SocketCAN (Linux) or the in-process virtualcan bus: SDO tags are read by polling; PDO, NMT and HEARTBEAT tags only arrive in Event or ChangeOfState mode, so a device needs one connection of each; no Cyclic mode"},
 	"eip":             {},
 	"firmata":         {Subscribe: true, Events: true},

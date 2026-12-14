@@ -4,6 +4,8 @@ github.com/apiarytech/plc4x/plc4go v0.0.0-20261213044930-05e3aae478e4 h1:wkkAISl
 github.com/apiarytech/plc4x/plc4go v0.0.0-20261213044930-05e3aae478e4/go.mod h1:eddaLxxn0PsD8bAf+d/RM7Bt+oqy4nKiTnKlArUFHac=
 github.com/apiarytech/royaljelly v0.4.0 h1:GUKWj+HmOYQ8NvmwUK4C9JePo/KFcgXVAqAu21knXwQ=
 github.com/apiarytech/royaljelly v0.4.0/go.mod h1:btdgGAeb/abudrywsv5lYjflnyX3LcAOrNLLRF6b3iA=
+github.com/apiarytech/waggle v0.0.0-20261213040322-fc3dc906710e h1:Hu1Yu3bQy1iWIMicp52cWRIHpAVpguJK+eMBLZREaIU=
+github.com/apiarytech/waggle v0.0.0-20261213040322-fc3dc906710e/go.mod h1:+cQPTq8NEH8fgD9lCkLwO5i4BOJ6shxTONO0waVXYgo=
 github.com/fatih/color v1.19.0 h1:Zp3PiM21/9Ld6FzSKyL5c/BULoe/ONr9KlbYVOfG8+w=
 github.com/fatih/color v1.19.0/go.mod h1:zNk67I0ZUT1bEGsSGyCZYZNrHuTkJJB+r6Q9VuMi0LE=
 github.com/mattn/go-colorable v0.1.15 h1:+u9SLTRGnXv73cEsnsmoZBom+dMU88B2M0aDcWy0/jY=

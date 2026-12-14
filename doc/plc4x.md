@@ -3,7 +3,8 @@
 `github.com/apiarytech/honeycomb/connectors/plc4x` exchanges tags with
 field devices through [Apache PLC4X](https://plc4x.apache.org) (Go): S7,
 Modbus TCP/RTU/ASCII, EtherNet/IP, Logix, ADS, OPC UA, BACnet/IP,
-KNXnet/IP, C-Bus, Firmata, IEC 60870-5-104, SLMP and UMAS.
+KNXnet/IP, C-Bus, Firmata, IEC 60870-5-104, SLMP and UMAS, and CCSDS
+space packets with PUS-C to a spacecraft (`ccsds:tcp://...?apid=100`).
 
 It is a module of its own: only applications that talk to devices
 download PLC4X. Its [README](../connectors/plc4x/README.md) has the full
