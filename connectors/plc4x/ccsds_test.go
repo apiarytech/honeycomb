@@ -12,8 +12,10 @@ package plc4x
 
 import (
 	"context"
+	"io"
 	"net"
 	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -99,5 +101,119 @@ func TestConnectorCCSDS(t *testing.T) {
 	waitFor(t, func() bool { v, _ := craft.Value(2); return v.Float() == -3.25 })
 	if s, _ := connector.Status("sat"); !s.Connected || s.LastRead.IsZero() {
 		t.Errorf("unexpected status %+v", s)
+	}
+}
+
+// relay forwards TCP from addr to target. cut closes its listener and
+// every connection it carries, as a spacecraft that goes away does;
+// restore listens on the same address again.
+type relay struct {
+	t      *testing.T
+	addr   string
+	target string
+	mu     sync.Mutex
+	l      net.Listener
+	conns  []net.Conn
+}
+
+func newRelay(t *testing.T, target string) *relay {
+	r := &relay{t: t, addr: "127.0.0.1:0", target: target}
+	r.restore()
+	r.addr = r.l.Addr().String()
+	t.Cleanup(r.cut)
+	return r
+}
+
+func (r *relay) restore() {
+	r.t.Helper()
+	l, err := net.Listen("tcp", r.addr)
+	if err != nil {
+		r.t.Fatal(err)
+	}
+	r.mu.Lock()
+	r.l = l
+	r.mu.Unlock()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			s, err := net.Dial("tcp", r.target)
+			if err != nil {
+				_ = c.Close()
+				continue
+			}
+			r.mu.Lock()
+			r.conns = append(r.conns, c, s)
+			r.mu.Unlock()
+			go func() { _, _ = io.Copy(s, c); _ = s.Close() }()
+			go func() { _, _ = io.Copy(c, s); _ = c.Close() }()
+		}
+	}()
+}
+
+func (r *relay) cut() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.l != nil {
+		_ = r.l.Close()
+	}
+	for _, c := range r.conns {
+		_ = c.Close()
+	}
+	r.conns = nil
+}
+
+// A spacecraft that goes away and comes back: the driver invalidates the
+// connection while each tag still gets a response code, and the connector
+// must connect again rather than poll the dead connection forever (found on
+// a Docker unit, 2026-12-14).
+func TestConnectorCCSDSReconnects(t *testing.T) {
+	craft := &pussim.Spacecraft{
+		Mission: pus.DefaultMission,
+		APID:    100,
+		Params:  []*pussim.Param{{ID: 1, Name: "Temperature", Value: pus.FloatValue(pus.Float32, 21.5)}},
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sctx, stop := context.WithCancel(context.Background())
+	served := make(chan struct{})
+	go func() { defer close(served); _ = craft.ServeListener(sctx, l) }()
+	t.Cleanup(func() { stop(); _ = l.Close(); <-served })
+	r := newRelay(t, l.Addr().String())
+
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "Temperature", honeycomb.TypeREAL, plc.REAL(0))
+	addTag(t, db, "Alive", honeycomb.TypeBOOL, plc.BOOL(false))
+	connector, err := New(db, []Connection{{
+		Name:     "sat",
+		URL:      "ccsds:tcp://" + r.addr + "?apid=100",
+		Interval: 50 * time.Millisecond,
+		Bindings: []Binding{
+			{Tag: "Temperature", Address: "PARAM:1:REAL"},
+			{Tag: "Alive", Address: "ALIVE"},
+		},
+	}}, WithErrorHandler(func(name string, err error) { t.Logf("%s: %v", name, err) }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() { connector.Run(ctx); close(done) }()
+	defer func() { cancel(); <-done }()
+
+	waitFor(t, func() bool { s, _ := connector.Status("sat"); return s.Connected && s.Reads > 0 })
+	r.cut()
+	waitFor(t, func() bool { s, _ := connector.Status("sat"); return !s.Connected })
+	r.restore()
+	waitFor(t, func() bool {
+		s, _ := connector.Status("sat")
+		return s.Connected && s.LastError == nil && time.Since(s.LastRead) < time.Second
+	})
+	if got, _ := db.GetTagValue("Temperature"); got != plc.REAL(21.5) {
+		t.Errorf("Temperature %v after the reconnect", got)
 	}
 }
