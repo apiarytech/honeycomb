@@ -881,7 +881,10 @@ func (c *Connector) session(ctx context.Context, cs *connState) error {
 				succeeded()
 			}
 		}
-		if len(reads) == 0 && due != nil && !plcConn.IsConnected() {
+		// A driver may invalidate its connection and still answer each tag
+		// with a response code (ccsds does), so a read that "succeeded" can
+		// leave the session on a dead connection: check after every cycle.
+		if due != nil && !plcConn.IsConnected() {
 			return errors.New("connection lost")
 		}
 		return nil
