@@ -162,3 +162,34 @@ func TestOPCUAPasswordHash(t *testing.T) {
 		t.Fatalf("%q %v", h, err)
 	}
 }
+
+// TestOPCUAServerServesForcedValue: while a tag is forced the OPC UA server
+// serves the forced value, as the other servers do, and the device's value
+// again once the force is off.
+func TestOPCUAServerServesForcedValue(t *testing.T) {
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "AI1", honeycomb.TypeDINT, plc.DINT(400000))
+	c, err := New(db, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := opcuaSource{c, "ua"}
+	if v, ok := src.Read("AI1"); !ok || v.Value != plc.DINT(400000) {
+		t.Fatalf("before the force: %v %v", v.Value, ok)
+	}
+	if _, err := db.SetTagForceValue("AI1", plc.DINT(1234)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SetTagForced("AI1", true); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := src.Read("AI1"); !ok || v.Value != plc.DINT(1234) {
+		t.Fatalf("forced: served %v (%T), want 1234", v.Value, v.Value)
+	}
+	if _, err := db.SetTagForced("AI1", false); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := src.Read("AI1"); !ok || v.Value != plc.DINT(400000) {
+		t.Fatalf("force off: served %v, want 400000", v.Value)
+	}
+}

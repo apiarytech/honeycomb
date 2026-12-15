@@ -162,14 +162,21 @@ func (o opcuaSource) Read(tag string) (uaserver.Value, bool) {
 	if !ok {
 		return uaserver.Value{}, false
 	}
-	v := uaserver.Value{Value: opcuaOut(t.Value), Time: t.Timestamp}
+	// The value served is the one the tag database gives, the forced one
+	// while a force is on, as the other servers serve it; quality and time
+	// are the tag's own.
+	value := t.Value
+	if cur, err := o.c.db.GetTagValue(tag); err == nil {
+		value = cur
+	}
+	v := uaserver.Value{Value: opcuaOut(value), Time: t.Timestamp}
 	switch t.Quality {
 	case honeycomb.QualityGood:
 		v.Quality = uaserver.QualityGood
 	case honeycomb.QualityUnknown:
 		// A tag nothing has written yet holds its initial value, served as
 		// Good, as the IEC 60870-5-104 and DNP3 servers serve it.
-		if t.Value != nil {
+		if value != nil {
 			v.Quality = uaserver.QualityGood
 		}
 	case honeycomb.QualityUncertain:
