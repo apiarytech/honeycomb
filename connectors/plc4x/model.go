@@ -397,7 +397,7 @@ var capabilities = map[string]Capabilities{
 	"canopen":         {Subscribe: true, Events: true, Note: "SocketCAN (Linux) or the in-process virtualcan bus: SDO tags are read by polling; PDO, NMT and HEARTBEAT tags only arrive in Event or ChangeOfState mode, so a device needs one connection of each; no Cyclic mode"},
 	"eip":             {},
 	"firmata":         {Subscribe: true, Events: true},
-	"iec-60870-5-104": {Subscribe: true, Events: true, Server: true, Note: "server: an IEC 60870-5-104 outstation over TCP (general interrogation, spontaneous transmission, commands)"},
+	"iec-60870-5-104": {Subscribe: true, Events: true, Server: true, Note: "server: an IEC 60870-5-104 outstation over TCP (general interrogation, spontaneous transmission, commands); client: writes to <ca>/<ioa>:SP|DP|FLOAT|SCALED|NORM are control commands"},
 	"dnp3":            {Server: true, Note: "server only: a DNP3 outstation over TCP, the connector's own code (class 0 and event polls, controls); no client yet"},
 	"knxnet-ip":       {Subscribe: true, Events: true, Browse: true},
 	"logix":           {},
