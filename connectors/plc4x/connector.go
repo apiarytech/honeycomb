@@ -812,8 +812,15 @@ func (c *Connector) session(ctx context.Context, cs *connState) error {
 	var reads []*readGroup
 	subscribed := false
 	if cs.hasInputs {
-		// Asking a driver that cannot subscribe for a subscription builder panics.
-		if cs.Mode != Poll && plcConn.GetMetadata().CanSubscribe() {
+		// Asking a driver that cannot subscribe for a subscription builder panics,
+		// and so does asking one that cannot read for a read builder: a driver
+		// that only subscribes (IEC 60870-5-104, whose station pushes its
+		// values) is subscribed to in Poll mode as well.
+		md := plcConn.GetMetadata()
+		if !md.CanRead() && !md.CanSubscribe() {
+			return fmt.Errorf("the %s driver can neither read nor subscribe", ProtocolOf(cs.URL))
+		}
+		if (cs.Mode != Poll || !md.CanRead()) && md.CanSubscribe() {
 			active := new(atomic.Bool)
 			active.Store(true)
 			defer active.Store(false) // ignore events that arrive after the session
