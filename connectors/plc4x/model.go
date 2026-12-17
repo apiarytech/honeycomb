@@ -389,7 +389,7 @@ type Capabilities struct {
 // metadata reports them (plc4go internal/<driver>/Connection.go), and the
 // server side this package has.
 var capabilities = map[string]Capabilities{
-	"ab-eth":          {Subscribe: true, Events: true},
+	"ab-eth":          {Subscribe: true, Events: true, Note: "PCCC over EtherNet/IP encapsulation: tags are N<file>:<element>[/<bit>]:<type>; INTEGER, WORD, DWORD, FLOAT and SINGLEBIT are read and written, a SINGLEBIT write changes only that bit"},
 	"ads":             {Subscribe: true, Events: true, Browse: true},
 	"bacnet-ip":       {Subscribe: true, Events: true},
 	"c-bus":           {Subscribe: true, Events: true, Browse: true},
