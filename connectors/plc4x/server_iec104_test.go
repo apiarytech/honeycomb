@@ -308,3 +308,107 @@ func TestIECServerInterrogationAndCommands(t *testing.T) {
 		t.Fatalf("no writes recorded: %+v", st)
 	}
 }
+
+// TestIECServerCommandedByPLC4XClient: PLC4X's IEC 60870-5-104 client
+// writes through control commands (a set point, a single command), with and
+// without select-before-operate; the outstation refuses a monitor-only point
+// and an unknown one.
+func TestIECServerCommandedByPLC4XClient(t *testing.T) {
+	for _, sbo := range []bool{false, true} {
+		t.Run(fmt.Sprintf("select-before-operate=%v", sbo), func(t *testing.T) {
+			_, db, port := startIECServer(t,
+				out("Level", "1/100:FLOAT"),
+				inout("Run", "1/200:SP"),
+				inout("Setpoint", "1/300:FLOAT"),
+				inout("Mode", "1/400:SCALED"))
+
+			m, err := NewDriverManagerFor("iec-60870-5-104")
+			if err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			defer cancel()
+			url := fmt.Sprintf("iec-60870-5-104://127.0.0.1:%d", port)
+			if sbo {
+				url += "?select-before-operate=true"
+			}
+			conn := connectClient(t, ctx, m, url)
+			defer conn.Close()
+			if !conn.GetMetadata().CanWrite() {
+				t.Fatal("the client does not write")
+			}
+
+			write := func(address string, value any) apiModel.PlcResponseCode {
+				t.Helper()
+				req, err := conn.WriteRequestBuilder().AddTagAddress("p", address, value).Build()
+				if err != nil {
+					t.Fatal(err)
+				}
+				r := <-req.Execute(ctx)
+				if r.GetErr() != nil {
+					t.Fatal(r.GetErr())
+				}
+				return r.GetResponse().GetResponseCode("p")
+			}
+
+			if code := write("1/300:FLOAT", 42.5); code != apiModel.PlcResponseCode_OK {
+				t.Fatalf("set point: %s", code)
+			}
+			waitFor(t, func() bool { v, _ := db.GetTagValue("Setpoint"); return v == plc.REAL(42.5) })
+			if code := write("1/200:SP", true); code != apiModel.PlcResponseCode_OK {
+				t.Fatalf("single command: %s", code)
+			}
+			waitFor(t, func() bool { v, _ := db.GetTagValue("Run"); return v == plc.BOOL(true) })
+			if code := write("1/400:SCALED", -12); code != apiModel.PlcResponseCode_OK {
+				t.Fatalf("scaled set point: %s", code)
+			}
+			waitFor(t, func() bool { v, _ := db.GetTagValue("Mode"); return v == plc.INT(-12) })
+			if code := write("1/100:FLOAT", 1.0); code == apiModel.PlcResponseCode_OK {
+				t.Fatal("a monitor-only point was written")
+			}
+			if code := write("1/999:SP", true); code != apiModel.PlcResponseCode_NOT_FOUND {
+				t.Fatalf("unknown point: %s", code)
+			}
+			if v, _ := db.GetTagValue("Level"); v != plc.REAL(12.5) {
+				t.Fatalf("Level changed to %v", v)
+			}
+		})
+	}
+}
+
+// TestIECClientConnectionInPollMode: an IEC 60870-5-104 client connection in
+// Poll mode (as drone saves one) is subscribed to, since the driver cannot
+// read, instead of panicking for a read request; its input follows the
+// outstation and its output is written as a control command.
+func TestIECClientConnectionInPollMode(t *testing.T) {
+	c, db, port := startIECServer(t,
+		out("Level", "1/100:FLOAT"),
+		inout("Setpoint", "1/300:FLOAT"))
+	addTag(t, db, "ClientLevel", honeycomb.TypeREAL, plc.REAL(0))
+	addTag(t, db, "ClientSetpoint", honeycomb.TypeREAL, plc.REAL(0))
+	client, err := New(db, []Connection{{
+		Name: "station", URL: fmt.Sprintf("iec-60870-5-104://127.0.0.1:%d", port), Mode: Poll, Interval: time.Second,
+		Bindings: []Binding{
+			{Tag: "ClientLevel", Address: "1/100:FLOAT", Direction: Input},
+			{Tag: "ClientSetpoint", Address: "1/300:FLOAT", Direction: Output},
+		},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, client)
+
+	waitFor(t, func() bool { v, _ := db.GetTagValue("ClientLevel"); return v == plc.REAL(12.5) })
+	if err := db.SetTagValue("ClientSetpoint", plc.REAL(42.5)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { v, _ := db.GetTagValue("Setpoint"); return v == plc.REAL(42.5) })
+	if err := db.SetTagValue("Level", plc.REAL(-3)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { v, _ := db.GetTagValue("ClientLevel"); return v == plc.REAL(-3) })
+	if s, _ := client.Status("station"); s.Writes == 0 {
+		t.Fatalf("client status %+v, want writes", s)
+	}
+	_ = c
+}
