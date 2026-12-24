@@ -29,6 +29,7 @@ import (
 //	    "url": "modbus-tcp://10.0.0.5:502",
 //	    "interval": "100ms",
 //	    "mode": "poll",
+//	    "requestTimeout": "1s",
 //	    "bindings": [
 //	      {"tag": "Press1.Pressure", "address": "holding-register:1:REAL"},
 //	      {"tag": "Press1.Valve", "address": "coil:1:BOOL", "direction": "output"}
@@ -36,7 +37,9 @@ import (
 //	  }]
 //	}
 //
-// "interval" is a Go duration ("100ms", "2s"). "mode" is "poll" (default),
+// "interval" is a Go duration ("100ms", "2s"), and so are "connectTimeout"
+// and "requestTimeout" (Connection's; how soon a device that stops answering
+// shows in its tags' quality). "mode" is "poll" (default),
 // "change-of-state" or "cyclic". "direction" is "input" (default), "output" or
 // "inout". "diagnostics" is the WithDiagnostics prefix; leave it out for none.
 type Config struct {
@@ -70,6 +73,8 @@ func ParseConfig(r io.Reader) (Config, error) {
 			URL      string `json:"url"`
 			Interval string `json:"interval"`
 			Mode     Mode   `json:"mode"`
+			Connect  string `json:"connectTimeout"`
+			Request  string `json:"requestTimeout"`
 			Bindings []struct {
 				Tag       string    `json:"tag"`
 				Address   string    `json:"address"`
@@ -91,12 +96,22 @@ func ParseConfig(r io.Reader) (Config, error) {
 	cfg := Config{Diagnostics: file.Diagnostics}
 	for _, fc := range file.Connections {
 		conn := Connection{Name: fc.Name, URL: fc.URL, Mode: fc.Mode}
-		if fc.Interval != "" {
-			interval, err := time.ParseDuration(fc.Interval)
-			if err != nil {
-				return Config{}, fmt.Errorf("connection %q: interval: %w", fc.Name, err)
+		for _, d := range []struct {
+			key, text string
+			to        *time.Duration
+		}{
+			{"interval", fc.Interval, &conn.Interval},
+			{"connectTimeout", fc.Connect, &conn.ConnectTimeout},
+			{"requestTimeout", fc.Request, &conn.RequestTimeout},
+		} {
+			if d.text == "" {
+				continue
 			}
-			conn.Interval = interval
+			v, err := time.ParseDuration(d.text)
+			if err != nil {
+				return Config{}, fmt.Errorf("connection %q: %s: %w", fc.Name, d.key, err)
+			}
+			*d.to = v
 		}
 		for _, fb := range fc.Bindings {
 			conn.Bindings = append(conn.Bindings, Binding{Tag: fb.Tag, Address: fb.Address, Direction: fb.Direction})
