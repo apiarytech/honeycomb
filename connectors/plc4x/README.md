@@ -236,8 +236,9 @@ connector, err := plc4x.NewFromConfig(db, cfg)
 
 `mode` is `poll`, `change-of-state` or `cyclic`; `direction` is `input`,
 `output` or `inout`; `interval` is a Go duration, as are
-`connectTimeout` and `requestTimeout` (default 10 s): a short request
-timeout notices a lost device sooner.
+`connectTimeout` (default: as long as the driver waits) and
+`requestTimeout` (default 10 s): a short request timeout notices a lost
+device sooner.
 
 ## Modbus unit scan
 
