@@ -13,7 +13,6 @@ package plc4x
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
