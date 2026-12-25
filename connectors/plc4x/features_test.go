@@ -360,10 +360,16 @@ func TestParseConfig(t *testing.T) {
 		"bad direction": `{"connections": [{"name": "a", "url": "x", "bindings": [{"tag": "t", "address": "a", "direction": "sideways"}]}]}`,
 		"bad mode":      `{"connections": [{"name": "a", "url": "x", "mode": "push"}]}`,
 		"bad interval":  `{"connections": [{"name": "a", "url": "x", "interval": "soon"}]}`,
+		"bad timeout":   `{"connections": [{"name": "a", "url": "x", "requestTimeout": "1"}]}`,
 	} {
 		if _, err := ParseConfig(strings.NewReader(bad)); err == nil {
 			t.Errorf("%s: accepted", name)
 		}
+	}
+
+	timed, err := ParseConfig(strings.NewReader(`{"connections": [{"name": "a", "url": "x", "connectTimeout": "2s", "requestTimeout": "1s"}]}`))
+	if err != nil || timed.Connections[0].ConnectTimeout != 2*time.Second || timed.Connections[0].RequestTimeout != time.Second {
+		t.Errorf("timeouts: %+v (%v)", timed, err)
 	}
 
 	path := filepath.Join(t.TempDir(), "plc4x.json")
