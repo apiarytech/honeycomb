@@ -13,6 +13,7 @@ package plc4x
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -122,17 +123,65 @@ func TestInOutSuppressesEchoes(t *testing.T) {
 	}
 }
 
+// A read that began before a program's write does not take the write back,
+// even when it is stored before the write's notification arrives: the link
+// here has no watcher, so none ever does.
+func TestReadDoesNotTakeBackAWrite(t *testing.T) {
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "Setpoint", honeycomb.TypeINT, plc.INT(0))
+	c, err := New(db, []Connection{{
+		Name: "sim", URL: "modbus-tcp://127.0.0.1:1",
+		Bindings: []Binding{{Tag: "Setpoint", Address: "holding-register:8:INT", Direction: InOut}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := c.connections[0]
+	cs.link = &link{wake: make(chan struct{}, 1), pending: map[string]bool{}, device: map[string]string{}, refused: map[string]string{}}
+	read := func(v int16) {
+		t.Helper()
+		if err := c.store(cs, "Setpoint", spiValues.NewPlcINT(v)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read(1)
+	if v := tagValue(db, "Setpoint"); v != plc.INT(1) {
+		t.Fatalf("first read: %v", v)
+	}
+	if err := db.SetTagValue("Setpoint", plc.INT(350)); err != nil {
+		t.Fatal(err)
+	}
+	read(1)
+	if v := tagValue(db, "Setpoint"); v != plc.INT(350) {
+		t.Errorf("the tag holds %v after the read, want the 350 written", v)
+	}
+	if !cs.link.changed("Setpoint", snapshot(plc.INT(350))) {
+		t.Error("350 would not be written to the device")
+	}
+}
+
 func TestPendingWriteWinsOverRead(t *testing.T) {
-	l := &link{wake: make(chan struct{}, 1), pending: map[string]bool{}, device: map[string]string{}}
-	if !l.accept("S", plc.INT(1)) {
+	l := &link{wake: make(chan struct{}, 1), pending: map[string]bool{}, device: map[string]string{}, refused: map[string]string{}}
+	if !l.accept("S", plc.INT(0), plc.INT(1)) {
 		t.Fatal("read rejected with nothing pending")
 	}
 	if l.changed("S", snapshot(plc.INT(1))) {
 		t.Error("value just read from the device counts as a change")
 	}
 	l.markPending("S")
-	if l.accept("S", plc.INT(2)) {
+	if l.accept("S", plc.INT(1), plc.INT(2)) {
 		t.Error("read overwrote a change waiting to be written")
+	}
+	// A change not notified yet: the tag holds 5, the device was read as 1.
+	l.takePending()
+	if l.accept("S", plc.INT(5), plc.INT(1)) {
+		t.Error("read overwrote a change whose notification is on its way")
+	}
+	if !l.changed("S", snapshot(plc.INT(5))) {
+		t.Error("the change would not be written")
+	}
+	if !l.accept("S", plc.INT(5), plc.INT(1)) {
+		t.Error("reads refused for good")
 	}
 }
 

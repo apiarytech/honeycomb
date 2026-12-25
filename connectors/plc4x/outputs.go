@@ -36,6 +36,7 @@ type link struct {
 	outputs []Binding
 	pending map[string]bool   // tags changed since the last flush
 	device  map[string]string // snapshot of the value the device holds, per tag
+	refused map[string]string // the tag's value a read was last refused for
 }
 
 // watchOutputs subscribes to the connection's Output and InOut tags.
@@ -44,6 +45,7 @@ func (c *Connector) watchOutputs(cs *connState) (*link, error) {
 		wake:    make(chan struct{}, 1),
 		pending: make(map[string]bool),
 		device:  make(map[string]string),
+		refused: make(map[string]string),
 	}
 	for _, b := range cs.Bindings {
 		if !b.Direction.writes() {
@@ -120,13 +122,23 @@ func (l *link) takePending() []string {
 
 // accept reports whether a value read from the device for an InOut tag should be
 // stored, and if so records that the device holds it, so storing it does not
-// trigger a write back. A tag change still waiting to be written wins over the read.
-func (l *link) accept(tag string, value any) bool {
+// trigger a write back. A tag change still waiting to be written wins over the
+// read; so does one whose notification is still on its way, seen as a tag that
+// no longer holds what the device was known to. held is the tag's value now.
+func (l *link) accept(tag string, held, value any) bool {
+	now := snapshot(held)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.pending[tag] {
 		return false
 	}
+	// Refused once: a tag that differs with no change to write (a force
+	// value is what the device holds then) takes the next read.
+	if known, ok := l.device[tag]; ok && known != now && l.refused[tag] != now {
+		l.refused[tag] = now
+		return false
+	}
+	delete(l.refused, tag)
 	l.device[tag] = snapshot(value)
 	return true
 }

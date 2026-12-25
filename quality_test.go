@@ -366,3 +366,36 @@ func TestSetTagValueOnDottedTagName(t *testing.T) {
 		t.Errorf("Press1.Pressure = %v, want 4.5", v)
 	}
 }
+
+// SetTagValueIf writes only while the value held agrees, and tells
+// subscribers of a write only.
+func TestSetTagValueIf(t *testing.T) {
+	db := NewTagDatabase()
+	if err := db.AddTag(&Tag{Name: "A", TypeInfo: &TypeInfo{DataType: TypeINT}, Value: plc.INT(1)}); err != nil {
+		t.Fatal(err)
+	}
+	ch, id, err := db.SubscribeToTag("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.UnsubscribeFromTag("A", id)
+	is := func(want plc.INT) func(any) bool { return func(v any) bool { return v == want } }
+	if set, err := db.SetTagValueIf("A", plc.INT(3), QualityGood, time.Time{}, is(2)); set || err != nil {
+		t.Errorf("held 1, asked for 2: %v %v", set, err)
+	}
+	if len(ch) != 0 {
+		t.Error("told of a write that was not made")
+	}
+	if set, err := db.SetTagValueIf("A", plc.INT(3), QualityUncertain, time.Time{}, is(1)); !set || err != nil {
+		t.Errorf("held 1, asked for 1: %v %v", set, err)
+	}
+	if v, _ := db.GetTagValue("A"); v != plc.INT(3) || len(ch) != 1 {
+		t.Errorf("holds %v, %d notices", v, len(ch))
+	}
+	if _, err := db.SetTagValueIf("A", "text", QualityGood, time.Time{}, is(3)); err == nil {
+		t.Error("took a STRING for an INT")
+	}
+	if _, err := db.SetTagValueIf("B", plc.INT(3), QualityGood, time.Time{}, is(3)); err == nil {
+		t.Error("wrote a tag that does not exist")
+	}
+}

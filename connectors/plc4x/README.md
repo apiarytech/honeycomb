@@ -43,7 +43,8 @@ to see changes. Each output is written in its own request, because some drivers
 **Echo suppression.** The connector remembers what each device holds. A value
 read from the device is never written back, writing the same value twice is
 skipped, and a quality-only change writes nothing. For `InOut`, a tag change
-waiting to be written is not overwritten by a read that arrives first. A change
+waiting to be written is not overwritten by a read that arrives first, nor is
+one made while the device is being read. A change
 made in honeycomb and on the device in the same instant is resolved
 last-writer-wins.
 

@@ -105,14 +105,31 @@ func (c *Connector) store(cs *connState, tagName string, value apiValues.PlcValu
 	} else if converted, err = convert(reflect.TypeOf(current), value); err != nil {
 		return err
 	}
-	if cs.byTag[tagName].Direction == InOut && !cs.link.accept(tagName, converted) {
-		return nil
-	}
 	quality := worseQuality(cs.freshness(tagName, current, converted), devQuality)
+	if cs.byTag[tagName].Direction == InOut {
+		return c.storeInOut(cs, tagName, converted, quality, at)
+	}
 	if !at.IsZero() {
 		return c.db.SetTagValueQualityAt(tagName, converted, quality, at)
 	}
 	return c.db.SetTagValueQuality(tagName, converted, quality)
+}
+
+// storeInOut stores a value read for an InOut tag, unless the tag was written
+// since: that value goes to the device instead.
+func (c *Connector) storeInOut(cs *connState, tagName string, value any, quality honeycomb.Quality, at time.Time) error {
+	if tag, ok := c.db.GetTag(tagName); ok && tag.RemoteAlias != nil {
+		// Another database's tag cannot be asked and set in one step.
+		held, err := c.db.GetTagValue(tagName)
+		if err != nil || !cs.link.accept(tagName, held, value) {
+			return err
+		}
+		return c.db.SetTagValueQualityAt(tagName, value, quality, at)
+	}
+	_, err := c.db.SetTagValueIf(tagName, value, quality, at, func(held any) bool {
+		return cs.link.accept(tagName, held, value)
+	})
+	return err
 }
 
 // unwrapReading takes a scalar tag's reading out of a struct that carries

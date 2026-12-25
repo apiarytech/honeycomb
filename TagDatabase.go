@@ -367,27 +367,37 @@ func (t *Tag) SetValueQuality(value interface{}, quality Quality) error {
 // SetValueQualityAt is SetValueQuality with the time the value was produced,
 // e.g. a device's source timestamp. A zero timestamp means now.
 func (t *Tag) SetValueQualityAt(value interface{}, quality Quality, timestamp time.Time) error {
+	_, err := t.setValueIf(nil, value, quality, timestamp)
+	return err
+}
+
+// setValueIf is SetValueQualityAt while ok, given the value held now, agrees;
+// nil always does. It reports whether the value was set.
+func (t *Tag) setValueIf(ok func(current interface{}) bool, value interface{}, quality Quality, timestamp time.Time) (bool, error) {
 	if !quality.IsValid() {
-		return fmt.Errorf("invalid quality %d for tag '%s'", uint8(quality), t.Name)
+		return false, fmt.Errorf("invalid quality %d for tag '%s'", uint8(quality), t.Name)
 	}
 	t.lk().val.Lock()
 	defer t.lk().val.Unlock()
+	if ok != nil && !ok(t.Value) {
+		return false, nil
+	}
 
 	// A Constant tag's value cannot be changed.
 	if t.Constant {
-		return fmt.Errorf("cannot set value on Constant tag '%s'", t.Name)
+		return false, fmt.Errorf("cannot set value on Constant tag '%s'", t.Name)
 	} else if t.TypeInfo.DataType == TypeARRAY { // Corrected from TypeARRAY to honeycomb.TypeARRAY
 		val := reflect.ValueOf(value)
 
 		if val.Kind() != reflect.Slice {
-			return fmt.Errorf("type mismatch for array tag '%s': expects a slice, but got %T", t.Name, value)
+			return false, fmt.Errorf("type mismatch for array tag '%s': expects a slice, but got %T", t.Name, value)
 		}
 		// Check each element of the slice
 		for i := 0; i < val.Len(); i++ {
 			elem := val.Index(i).Interface()
 			elemType, ok := getDataType(reflect.TypeOf(elem))
 			if !ok || elemType != t.TypeInfo.ElementType { // Corrected from TypeInfo.ElementType to honeycomb.TypeInfo.ElementType
-				return fmt.Errorf("type mismatch for element %d in array tag '%s': expects DataType %s, but got %T", i, t.Name, t.TypeInfo.ElementType, elem) // Corrected from TypeInfo.ElementType to honeycomb.TypeInfo.ElementType
+				return false, fmt.Errorf("type mismatch for element %d in array tag '%s': expects DataType %s, but got %T", i, t.Name, t.TypeInfo.ElementType, elem) // Corrected from TypeInfo.ElementType to honeycomb.TypeInfo.ElementType
 			}
 		}
 	} else {
@@ -395,12 +405,12 @@ func (t *Tag) SetValueQualityAt(value interface{}, quality Quality, timestamp ti
 		// The specific ENUM value validation happens later.
 		if _, isEnum := getEnumValues(t.TypeInfo.DataType); !isEnum {
 			// Not an ENUM, so perform standard primitive and UDT type checking.
-			actualDataType, ok := getDataType(reflect.TypeOf(value))
-			if !ok {
-				return fmt.Errorf("value for tag '%s' has an unsupported type: %T", t.Name, value)
+			actualDataType, known := getDataType(reflect.TypeOf(value))
+			if !known {
+				return false, fmt.Errorf("value for tag '%s' has an unsupported type: %T", t.Name, value)
 			}
 			if actualDataType != t.TypeInfo.DataType {
-				return fmt.Errorf("type mismatch for tag '%s': expects DataType %s, but got %s", t.Name, t.TypeInfo.DataType, actualDataType)
+				return false, fmt.Errorf("type mismatch for tag '%s': expects DataType %s, but got %s", t.Name, t.TypeInfo.DataType, actualDataType)
 			}
 		}
 	}
@@ -415,23 +425,23 @@ func (t *Tag) SetValueQualityAt(value interface{}, quality Quality, timestamp ti
 		enumValues := t.GetEnumValues()
 		strValue, ok := value.(string)
 		if !ok {
-			return fmt.Errorf("value for enum tag '%s' has an unsupported type: %T", t.Name, value)
+			return false, fmt.Errorf("value for enum tag '%s' has an unsupported type: %T", t.Name, value)
 		}
 		if !contains(enumValues, strValue) {
-			return fmt.Errorf("invalid value '%s' for enum tag '%s'", strValue, t.Name)
+			return false, fmt.Errorf("invalid value '%s' for enum tag '%s'", strValue, t.Name)
 		}
 
 	}
 
 	// Subrange validation
 	if err := checkSubrange(value, t.TypeInfo.Min, t.TypeInfo.Max); err != nil {
-		return fmt.Errorf("value for tag '%s' is out of range: %w", t.Name, err)
+		return false, fmt.Errorf("value for tag '%s' is out of range: %w", t.Name, err)
 	}
 
 	t.Value = value
 	t.Quality = quality
 	t.Timestamp = stamp(timestamp)
-	return nil
+	return true, nil
 }
 
 // GetQuality returns the quality of the tag's value.
@@ -1129,6 +1139,31 @@ func (db *TagDatabase) SetTagValueQualityAt(name string, value interface{}, qual
 		return fmt.Errorf("SetTagValueQuality: invalid quality %d for tag '%s'", uint8(quality), name)
 	}
 	return db.setTagValueRecursive(name, value, quality, timestamp, 0)
+}
+
+// SetTagValueIf is SetTagValueQualityAt while ok, given the value the tag
+// holds now, agrees: nothing can write the tag between the question and the
+// write. It reports whether the value was set. A driver stores what it read
+// with it, so that a value written meanwhile is not lost. ok must not use the
+// database, and the value is the tag's own, not its force value. name is a
+// top-level tag of this database.
+func (db *TagDatabase) SetTagValueIf(name string, value interface{}, quality Quality, timestamp time.Time, ok func(current interface{}) bool) (bool, error) {
+	if !quality.IsValid() {
+		return false, fmt.Errorf("SetTagValueIf: invalid quality %d for tag '%s'", uint8(quality), name)
+	}
+	val, found := db.tags.Load(name)
+	if !found {
+		return false, fmt.Errorf("SetTagValueIf: tag '%s' not found in database", name)
+	}
+	tag := val.(*Tag)
+	if tag.RemoteAlias != nil {
+		return false, fmt.Errorf("SetTagValueIf: tag '%s' is an alias of another database's tag", name)
+	}
+	set, err := tag.setValueIf(ok, value, quality, timestamp)
+	if set {
+		db.notifySubscribers(tag)
+	}
+	return set, err
 }
 
 func (db *TagDatabase) setTagValueRecursive(name string, value interface{}, quality Quality, timestamp time.Time, depth int) (err error) {
