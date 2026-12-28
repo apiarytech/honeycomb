@@ -81,7 +81,7 @@ func parseCANopenObject(address string) (canserver.Object, error) {
 	if err != nil {
 		return canserver.Object{}, fmt.Errorf("address %q: the sub-index is 0 to 254", address)
 	}
-	o := canserver.Object{Index: uint16(index), Sub: uint8(sub), Type: canserver.Type(m[3])}
+	o := canserver.Object{Index: uint16(index), Sub: uint8(sub), Type: canserver.Type(m[3])} // #nosec G115 -- parsed with this many bits
 	if m[4] != "" {
 		n := int(m[5][0] - '0')
 		if m[4] == "TPDO" {
@@ -142,15 +142,15 @@ func newCANopenServer(c *Connector, conn Connection) (*canopenServer, error) {
 		return n
 	}
 	millis := func(name string, def uint64) time.Duration {
-		return time.Duration(number(name, 16, def)) * time.Millisecond
+		return time.Duration(number(name, 16, def)) * time.Millisecond // #nosec G115 -- parsed with 16 bits
 	}
 	cfg := canserver.Config{
-		NodeID:      uint8(number("node-id", 8, 0)),
+		NodeID:      uint8(number("node-id", 8, 0)), // #nosec G115 -- parsed with this many bits
 		Name:        conn.Name,
-		Vendor:      uint32(number("vendor-id", 32, 0)),
-		Product:     uint32(number("product-code", 32, 0)),
-		Revision:    uint32(number("revision", 32, 0)),
-		Serial:      uint32(number("serial-number", 32, 0)),
+		Vendor:      uint32(number("vendor-id", 32, 0)),     // #nosec G115 -- parsed with this many bits
+		Product:     uint32(number("product-code", 32, 0)),  // #nosec G115 -- parsed with this many bits
+		Revision:    uint32(number("revision", 32, 0)),      // #nosec G115 -- parsed with this many bits
+		Serial:      uint32(number("serial-number", 32, 0)), // #nosec G115 -- parsed with this many bits
 		Heartbeat:   millis("heartbeat-interval-ms", 1000),
 		EventTimer:  millis("pdo-interval-ms", 1000),
 		InhibitTime: millis("pdo-inhibit-ms", 10),
@@ -310,7 +310,7 @@ func canopenIn(value any, want reflect.Type) (any, error) {
 		case in.CanInt():
 			n = in.Int()
 		case in.CanUint() && in.Uint() <= math.MaxInt64:
-			n = int64(in.Uint())
+			n = int64(in.Uint()) // #nosec G115 -- at most MaxInt64, checked above
 		case in.CanFloat() && math.Abs(in.Float()) < 1<<63:
 			n = int64(math.Round(in.Float()))
 		default:
@@ -326,7 +326,7 @@ func canopenIn(value any, want reflect.Type) (any, error) {
 		case in.CanUint():
 			n = in.Uint()
 		case in.CanInt() && in.Int() >= 0:
-			n = uint64(in.Int())
+			n = uint64(in.Int()) // #nosec G115 -- not negative, checked above
 		case in.CanFloat() && in.Float() > -0.5 && in.Float() < 1<<64:
 			n = uint64(math.Max(0, math.Round(in.Float())))
 		default:
