@@ -1,7 +1,7 @@
 github.com/ajankovic/xdiff v0.0.1 h1:V1cj8t5xwYzm6ZGPqPOlAc9AIajXuTEn41D/1MJBWMM=
 github.com/ajankovic/xdiff v0.0.1/go.mod h1:SUmEZ67uB97I0zkiuQ+lb+LOms9ipn8X+p+2RdJV710=
-github.com/apiarytech/plc4x/plc4go v0.0.0-20261228192625-7f09cdb5844a h1:olcDwBH3QmXY+28fepKUIIgiSK9p5fUyspIN3p0oLjo=
-github.com/apiarytech/plc4x/plc4go v0.0.0-20261228192625-7f09cdb5844a/go.mod h1:eddaLxxn0PsD8bAf+d/RM7Bt+oqy4nKiTnKlArUFHac=
+github.com/apiarytech/plc4x/plc4go v0.0.0-20261230051602-db999b85abbf h1:GTYkuW/9LsIPC6xkpvbj8i3Hw+NfkXLk4De729sHzMQ=
+github.com/apiarytech/plc4x/plc4go v0.0.0-20261230051602-db999b85abbf/go.mod h1:eddaLxxn0PsD8bAf+d/RM7Bt+oqy4nKiTnKlArUFHac=
 github.com/apiarytech/royaljelly v0.4.0 h1:GUKWj+HmOYQ8NvmwUK4C9JePo/KFcgXVAqAu21knXwQ=
 github.com/apiarytech/royaljelly v0.4.0/go.mod h1:btdgGAeb/abudrywsv5lYjflnyX3LcAOrNLLRF6b3iA=
 github.com/apiarytech/waggle v0.0.0-20261213040322-fc3dc906710e h1:Hu1Yu3bQy1iWIMicp52cWRIHpAVpguJK+eMBLZREaIU=
