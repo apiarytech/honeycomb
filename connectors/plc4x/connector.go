@@ -47,6 +47,8 @@ const (
 	// written to the device. Values read from the device are never written back
 	// (echo suppression), and a tag change waiting to be written is not
 	// overwritten by a read. The device's value is read first after a reconnect.
+	// Only a change of value or force is written: the tag going Bad while the
+	// device is out of reach is not, so its old value never lands on the device.
 	InOut
 )
 
@@ -177,6 +179,7 @@ func (s Standby) returnEvery() time.Duration {
 type Status struct {
 	Connected  bool
 	Subscribed bool      // inputs arrive by subscription rather than polling
+	InputsGood bool      // every tag read holds Good quality; a device may answer with bad values while Connected
 	LastRead   time.Time // time of the last successful poll or subscription event
 	LastWrite  time.Time // time of the last successful output write
 	LastError  error     // most recent error, nil after a fully successful poll or event
@@ -1046,11 +1049,13 @@ func (c *Connector) setInputQuality(cs *connState, quality honeycomb.Quality) {
 // record updates a connection's status. A non-nil err becomes LastError,
 // counts as an error and is passed to the error handler.
 func (c *Connector) record(name string, update func(*Status), err error) {
+	good := c.inputsGood(name)
 	c.mu.Lock()
 	s := c.status[name]
 	if update != nil {
 		update(&s)
 	}
+	s.InputsGood = good
 	if err != nil {
 		s.LastError = err
 		s.Errors++
@@ -1064,6 +1069,25 @@ func (c *Connector) record(name string, update func(*Status), err error) {
 	if err != nil {
 		c.onError(name, err)
 	}
+}
+
+// inputsGood reports whether every tag connection name reads holds Good
+// quality (Status.InputsGood); true for a connection that reads nothing.
+func (c *Connector) inputsGood(name string) bool {
+	for _, cs := range c.connections {
+		if cs.Name != name {
+			continue
+		}
+		for _, b := range cs.Bindings {
+			if !b.Direction.reads() {
+				continue
+			}
+			if q, err := c.db.GetTagQuality(b.Tag); err != nil || q != honeycomb.QualityGood {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // countFailure counts one more failed exchange of cs toward its demotion,

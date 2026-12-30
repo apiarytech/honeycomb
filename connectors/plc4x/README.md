@@ -295,6 +295,7 @@ connection's `Status` as tags, created if missing:
 |-----------------------------|--------|---------|
 | `<prefix><name>.Connected`  | BOOL   | The device is connected. |
 | `<prefix><name>.Subscribed` | BOOL   | Inputs arrive by subscription. |
+| `<prefix><name>.InputsGood` | BOOL   | Every tag the connection reads holds Good quality: false while the device answers with values it marks bad, or does not answer. |
 | `<prefix><name>.Reads`      | ULINT  | Answered polls and subscription events. |
 | `<prefix><name>.Writes`     | ULINT  | Successful output writes. |
 | `<prefix><name>.Errors`     | ULINT  | Errors of any kind. |

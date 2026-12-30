@@ -56,15 +56,35 @@ func (c *Connector) watchOutputs(cs *connState) (*link, error) {
 		}
 		l.outputs = append(l.outputs, b)
 		l.unsubscribe = append(l.unsubscribe, func() { _ = c.db.UnsubscribeFromTag(b.Tag, id) })
+		seen := ""
+		if tag, ok := c.db.GetTag(b.Tag); ok {
+			seen = commanded(tag)
+		}
 		go func() {
 			// Notifications are only a trigger: the flush reads the tag's current
 			// value, so a notification dropped by a full channel loses nothing.
-			for range ch {
-				l.markPending(b.Tag)
+			// One that changes only the quality or the time is not a command: the
+			// connector itself makes an InOut tag Bad while the device is out of
+			// reach, and writing the tag's old value then would put it over what
+			// the device holds before it is read.
+			for tag := range ch {
+				if now := commanded(tag); now != seen {
+					seen = now
+					l.markPending(b.Tag)
+				}
 			}
 		}()
 	}
 	return l, nil
+}
+
+// commanded is what a notification of an output tag commands: its value, or
+// its force value while it is forced.
+func commanded(tag honeycomb.Tag) string {
+	if tag.Force != nil {
+		return "force " + snapshot(tag.Force.Value)
+	}
+	return snapshot(tag.Value)
 }
 
 func (c *Connector) stopWatching() {
@@ -104,6 +124,16 @@ func (l *link) startSession() {
 			l.pending[b.Tag] = true
 		}
 	}
+}
+
+// retry puts back a tag whose write failed. The device did not take it, so
+// it is still to be written, and a read must not overwrite it (accept). It
+// waits for the next cycle rather than waking the session, so a device that
+// keeps refusing is not asked again at once.
+func (l *link) retry(tag string) {
+	l.mu.Lock()
+	l.pending[tag] = true
+	l.mu.Unlock()
 }
 
 func (l *link) takePending() []string {
@@ -177,6 +207,7 @@ func (c *Connector) flushWrites(ctx context.Context, plcConn plc4go.PlcConnectio
 			continue // e.g. the change came from the device (echo) or only the quality changed
 		}
 		if err := c.write(ctx, plcConn, cs, name, cs.byTag[name].Address, value); err != nil {
+			cs.link.retry(name)
 			errs = append(errs, fmt.Errorf("output '%s': %w", name, err))
 			continue
 		}
