@@ -156,8 +156,12 @@ func snapshot(value any) string {
 
 // flushWrites writes every pending output whose value differs from what the
 // device holds. Each tag is written in its own request, since some drivers
-// (Modbus) accept only one tag per write. A forced tag writes its force value.
+// (Modbus) accept only one tag per write; the outputs of one plain CAN frame
+// go together (outputs_can.go). A forced tag writes its force value.
 func (c *Connector) flushWrites(ctx context.Context, plcConn plc4go.PlcConnection, cs *connState) error {
+	if cs.sharesFrames() {
+		return c.flushFrames(ctx, plcConn, cs)
+	}
 	var errs []error
 	for _, name := range cs.link.takePending() {
 		value, err := c.db.GetTagValue(name)
@@ -187,21 +191,30 @@ func (c *Connector) flushWrites(ctx context.Context, plcConn plc4go.PlcConnectio
 }
 
 func (c *Connector) write(ctx context.Context, plcConn plc4go.PlcConnection, cs *connState, name, address string, value any) error {
-	var deviceValue any
-	if sc := cs.byTag[name].Scaling; sc.Kind != NoScaling {
-		v, err := engineeringNumber(value)
-		if err != nil {
-			return err
+	return c.writeTogether(ctx, plcConn, cs, []safeWrite{{tag: name, address: address, value: value}})
+}
+
+// writeTogether writes tags in one request.
+func (c *Connector) writeTogether(ctx context.Context, plcConn plc4go.PlcConnection, cs *connState, writes []safeWrite) error {
+	builder := plcConn.WriteRequestBuilder()
+	for _, w := range writes {
+		var deviceValue any
+		if sc := cs.byTag[w.tag].Scaling; sc.Kind != NoScaling {
+			v, err := engineeringNumber(w.value)
+			if err != nil {
+				return err
+			}
+			deviceValue = rawForDevice(plcConn, w.tag, w.address, sc.Unscale(v))
+		} else {
+			dv, err := toDevice(w.value)
+			if err != nil {
+				return err
+			}
+			deviceValue = dv
 		}
-		deviceValue = rawForDevice(plcConn, name, address, sc.Unscale(v))
-	} else {
-		dv, err := toDevice(value)
-		if err != nil {
-			return err
-		}
-		deviceValue = dv
+		builder = builder.AddTagAddress(w.tag, w.address, deviceValue)
 	}
-	request, err := plcConn.WriteRequestBuilder().AddTagAddress(name, address, deviceValue).Build()
+	request, err := builder.Build()
 	if err != nil {
 		return fmt.Errorf("build write request: %w", err)
 	}
@@ -219,8 +232,13 @@ func (c *Connector) write(ctx context.Context, plcConn plc4go.PlcConnection, cs 
 	if err := result.GetErr(); err != nil {
 		return fmt.Errorf("write: %w", err)
 	}
-	if code := result.GetResponse().GetResponseCode(name); code != apiModel.PlcResponseCode_OK {
-		return fmt.Errorf("device returned %s", code)
+	for _, w := range writes {
+		if code := result.GetResponse().GetResponseCode(w.tag); code != apiModel.PlcResponseCode_OK {
+			if len(writes) == 1 {
+				return fmt.Errorf("device returned %s", code)
+			}
+			return fmt.Errorf("'%s': device returned %s", w.tag, code)
+		}
 	}
 	return nil
 }
@@ -299,6 +317,10 @@ func (c *Connector) writeSafe(plcConn plc4go.PlcConnection, cs *connState) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), safeTimeout)
 	defer cancel()
+	if cs.sharesFrames() {
+		c.writeSafeFrames(ctx, plcConn, cs)
+		return
+	}
 	for _, w := range cs.safe {
 		if err := c.write(ctx, plcConn, cs, w.tag, w.address, w.value); err != nil {
 			c.record(cs.Name, nil, fmt.Errorf("safe value of '%s': %w", w.tag, err))

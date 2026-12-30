@@ -3,7 +3,7 @@
 Exchanges field-device data with a honeycomb `TagDatabase` using
 [Apache PLC4X](https://plc4x.apache.org) (Go). PLC4X supplies the protocol
 drivers: S7, Modbus TCP/RTU/ASCII, EtherNet/IP, Logix, ADS, OPC UA, BACnet/IP,
-KNXnet/IP, C-Bus, CANopen, Profinet IO, Firmata, IEC 60870-5-104, SLMP and
+KNXnet/IP, C-Bus, CANopen, plain CAN frames, Profinet IO, Firmata, IEC 60870-5-104, SLMP and
 UMAS, and CCSDS space packets with PUS-C for spacecraft (see Spacecraft below).
 
 ```go
@@ -38,7 +38,9 @@ exponential backoff (0.5 s to 30 s) without affecting other connections.
 
 Outputs and InOut tags must be top-level tags: the connector subscribes to them
 to see changes. Each output is written in its own request, because some drivers
-(Modbus) accept only one tag per write.
+(Modbus) accept only one tag per write. On plain CAN (`genericcan`) the outputs
+of one identifier are fields of one frame, so they are written together: a frame
+goes out when every tag in it has a value, and again when any of them changes.
 
 **Echo suppression.** The connector remembers what each device holds. A value
 read from the device is never written back, writing the same value twice is
@@ -89,6 +91,28 @@ but not write (or command): a client reaching the server there is refused any
 write, as on IEC 60870-5-104 LAN 2 (drone D-66). A server records
 `Status.Connected`, `Reads` (requests answered or frames sent) and `Writes`
 (tags written), the same diagnostic tags as a client.
+
+### CANopen device
+
+PLC4X's CANopen server (`plc4go/pkg/server/canopen`, in our fork) answers a
+CANopen master on a Linux CAN port:
+
+```
+canopen:socketcan://can0?node-id=10&heartbeat-interval-ms=1000
+```
+
+- `node-id` is the device's own, 1 to 127 (required). Options:
+  `heartbeat-interval-ms` (1000, 0 off), `pdo-interval-ms` (1000: a PDO is
+  sent at least this often), `pdo-inhibit-ms` (10: and no more often),
+  `auto-start` (operational without a master's start command), `vendor-id`,
+  `product-code`, `revision`, `serial-number`.
+- A binding is an object, `0x2000/1:UNSIGNED16`, index and sub-index from the
+  manufacturer area. `@TPDO1` to `@TPDO4` puts it in a PDO the device sends,
+  `@RPDO1` to `@RPDO4` in one it receives (an `InOut` binding only). A master
+  may map the PDOs differently. A TIME is served in milliseconds.
+- `CANopenEDS` gives the device's EDS file, for the master's configuration tool.
+- The port's bit rate is the operating system's, not the connector's.
+- Not yet: LSS, parameters kept over a restart, SDO block transfer.
 
 ### DNP3 outstation (the connector's own code)
 

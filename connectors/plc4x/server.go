@@ -141,11 +141,12 @@ type server struct {
 	dnp3     *dnp3Server           // a DNP3 outstation (server_dnp3.go)
 	s7       *s7Server             // an S7 server's areas
 	opcua    *opcuaServer          // an OPC UA server (server_opcua.go)
+	canopen  *canopenServer        // a CANopen device (server_canopen.go)
 }
 
 // IsServerURL says whether url is one a server connection can take: Modbus
-// RTU or ASCII on a serial port, Modbus TCP, IEC 60870-5-104 or S7 over TCP:
-// the protocols whose Capabilities say Server.
+// RTU or ASCII on a serial port, Modbus TCP, IEC 60870-5-104 or S7 over TCP,
+// CANopen on a CAN bus: the protocols whose Capabilities say Server.
 func IsServerURL(u string) bool {
 	return CapabilitiesOf(ProtocolOf(u)).Server
 }
@@ -177,6 +178,9 @@ func newServer(c *Connector, conn Connection) (*server, error) {
 		return s, err
 	case "opcua":
 		s.opcua, err = newOPCUAServer(c, conn)
+		return s, err
+	case "canopen":
+		s.canopen, err = newCANopenServer(c, conn)
 		return s, err
 	}
 	for _, b := range conn.Bindings {
@@ -211,9 +215,12 @@ func newServer(c *Connector, conn Connection) (*server, error) {
 // address. A serial port's settings are those of PLC4X's serial transport.
 func (s *server) parseURL(raw string) error {
 	if !IsServerURL(raw) {
-		return fmt.Errorf("a server is Modbus RTU or ASCII on a serial port (modbus-rtu:serial://...), or Modbus TCP (modbus-tcp://0.0.0.0:502), IEC 60870-5-104 (iec-60870-5-104://0.0.0.0:2404), S7 (s7://0.0.0.0:102), DNP3 (dnp3://0.0.0.0:20000) or OPC UA (opcua:tcp://0.0.0.0:4840), not %q", ProtocolOf(raw))
+		return fmt.Errorf("a server is Modbus RTU or ASCII on a serial port (modbus-rtu:serial://...), or Modbus TCP (modbus-tcp://0.0.0.0:502), IEC 60870-5-104 (iec-60870-5-104://0.0.0.0:2404), S7 (s7://0.0.0.0:102), DNP3 (dnp3://0.0.0.0:20000), OPC UA (opcua:tcp://0.0.0.0:4840) or CANopen (canopen:socketcan://can0), not %q", ProtocolOf(raw))
 	}
 	s.proto = ProtocolOf(raw)
+	if s.proto == "canopen" {
+		return nil // server_canopen.go reads it: a CAN bus has neither port nor unit
+	}
 	var q url.Values
 	if def, ok := serverPorts[s.proto]; ok {
 		parse := url.Parse
@@ -739,6 +746,8 @@ func (c *Connector) runServer(ctx context.Context, cs *connState) {
 			err = c.serveS7(ctx, cs)
 		case cs.server.opcua != nil:
 			err = c.serveOPCUA(ctx, cs)
+		case cs.server.canopen != nil:
+			err = c.serveCANopen(ctx, cs)
 		case cs.server.tcp:
 			err = c.serveTCP(ctx, cs)
 		case cs.server.ascii:
