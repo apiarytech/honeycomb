@@ -200,6 +200,42 @@ func TestInOutQualityChangeIsNotWritten(t *testing.T) {
 	waitFor(t, func() bool { return server.get(7) == 9 })
 }
 
+// A write the device did not take stays to be written: a stop written while
+// the device stops answering reaches it when it answers again, and the
+// device's old value is not read back over it.
+func TestFailedWriteIsWrittenLater(t *testing.T) {
+	oldLost, oldReq := lostAfter, requestTimeout
+	lostAfter, requestTimeout = 300*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { lostAfter, requestTimeout = oldLost, oldReq })
+	server := startModbusServer(t)
+	server.set(7, 7)
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "Flow", honeycomb.TypeINT, plc.INT(0))
+
+	c, err := New(db, []Connection{{
+		Name: "sim", URL: "modbus-tcp://" + server.addr(), Interval: 50 * time.Millisecond,
+		Bindings: []Binding{{Tag: "Flow", Address: "holding-register:8:INT", Direction: InOut}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, c)
+	waitFor(t, func() bool { return tagValue(db, "Flow") == plc.INT(7) })
+
+	server.setMute(true) // the open connection stays, and nothing answers on it
+	if err := db.SetTagValue("Flow", plc.INT(0)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { s, _ := c.Status("sim"); return s.Errors > 0 })
+	time.Sleep(lostAfter + 300*time.Millisecond)
+	server.setMute(false)
+	waitFor(t, func() bool { return server.get(7) == 0 })
+	time.Sleep(200 * time.Millisecond)
+	if v := tagValue(db, "Flow"); v != plc.INT(0) {
+		t.Errorf("tag holds %v, want the 0 written", v)
+	}
+}
+
 func TestPendingWriteWinsOverRead(t *testing.T) {
 	l := &link{wake: make(chan struct{}, 1), pending: map[string]bool{}, device: map[string]string{}}
 	if !l.accept("S", plc.INT(1)) {

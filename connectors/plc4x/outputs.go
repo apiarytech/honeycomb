@@ -126,6 +126,16 @@ func (l *link) startSession() {
 	}
 }
 
+// retry puts back a tag whose write failed. The device did not take it, so
+// it is still to be written, and a read must not overwrite it (accept). It
+// waits for the next cycle rather than waking the session, so a device that
+// keeps refusing is not asked again at once.
+func (l *link) retry(tag string) {
+	l.mu.Lock()
+	l.pending[tag] = true
+	l.mu.Unlock()
+}
+
 func (l *link) takePending() []string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -197,6 +207,7 @@ func (c *Connector) flushWrites(ctx context.Context, plcConn plc4go.PlcConnectio
 			continue // e.g. the change came from the device (echo) or only the quality changed
 		}
 		if err := c.write(ctx, plcConn, cs, name, cs.byTag[name].Address, value); err != nil {
+			cs.link.retry(name)
 			errs = append(errs, fmt.Errorf("output '%s': %w", name, err))
 			continue
 		}

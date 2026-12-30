@@ -106,6 +106,9 @@ func (c *Connector) flushFrames(ctx context.Context, plcConn plc4go.PlcConnectio
 			continue
 		}
 		if err := c.writeTogether(ctx, plcConn, cs, writes); err != nil {
+			for _, w := range writes {
+				cs.link.retry(w.tag)
+			}
 			errs = append(errs, fmt.Errorf("output %w", err))
 			continue
 		}
