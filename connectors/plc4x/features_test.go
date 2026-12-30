@@ -534,3 +534,48 @@ func TestConvertWSTRING(t *testing.T) {
 		t.Errorf("convert WSTRING = %v (%v)", got, err)
 	}
 }
+
+// InputsGood says whether every input holds Good quality: a device that
+// answers but refuses a tag is connected without it, and so is one that
+// stops answering, until the connection is given up.
+func TestInputsGood(t *testing.T) {
+	oldLost, oldReq := lostAfter, requestTimeout
+	lostAfter, requestTimeout = 300*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { lostAfter, requestTimeout = oldLost, oldReq })
+	server := startModbusServer(t)
+	server.set(0, 7)
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "Level", honeycomb.TypeINT, plc.INT(0))
+	addTag(t, db, "Missing", honeycomb.TypeINT, plc.INT(0))
+	addTag(t, db, "Valve", honeycomb.TypeINT, plc.INT(1))
+
+	c, err := New(db, []Connection{{
+		Name: "good", URL: "modbus-tcp://" + server.addr(), Interval: 50 * time.Millisecond,
+		Bindings: []Binding{
+			{Tag: "Level", Address: "holding-register:1:INT"},
+			{Tag: "Valve", Address: "holding-register:3:INT", Direction: Output}, // not read: does not count
+		},
+	}, {
+		Name: "refused", URL: "modbus-tcp://" + server.addr(), Interval: 50 * time.Millisecond,
+		Bindings: []Binding{{Tag: "Missing", Address: "holding-register:100:INT"}},
+	}}, WithDiagnostics("D."))
+	if err != nil {
+		t.Fatal(err)
+	}
+	diag := func(name string) any { return tagValue(db, "D."+name+".InputsGood") }
+	if v := diag("good"); v != plc.BOOL(false) {
+		t.Fatalf("before the first read: %v, want FALSE", v)
+	}
+	run(t, c)
+
+	waitFor(t, func() bool { return diag("good") == plc.BOOL(true) })
+	waitFor(t, func() bool { s, _ := c.Status("refused"); return s.Connected && s.Errors > 0 })
+	if v := diag("refused"); v != plc.BOOL(false) {
+		t.Errorf("a refused tag: InputsGood %v, want FALSE", v)
+	}
+
+	server.setMute(true)
+	waitFor(t, func() bool { return diag("good") == plc.BOOL(false) })
+	server.setMute(false)
+	waitFor(t, func() bool { return diag("good") == plc.BOOL(true) })
+}

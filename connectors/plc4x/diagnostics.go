@@ -28,6 +28,7 @@ type diagnosticField struct {
 var diagnosticFields = []diagnosticField{
 	{"Connected", honeycomb.TypeBOOL, func(s Status) any { return plc.BOOL(s.Connected) }},
 	{"Subscribed", honeycomb.TypeBOOL, func(s Status) any { return plc.BOOL(s.Subscribed) }},
+	{"InputsGood", honeycomb.TypeBOOL, func(s Status) any { return plc.BOOL(s.InputsGood) }},
 	{"Reads", honeycomb.TypeULINT, func(s Status) any { return plc.ULINT(s.Reads) }},
 	{"Writes", honeycomb.TypeULINT, func(s Status) any { return plc.ULINT(s.Writes) }},
 	{"Errors", honeycomb.TypeULINT, func(s Status) any { return plc.ULINT(s.Errors) }},
