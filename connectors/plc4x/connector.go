@@ -47,6 +47,8 @@ const (
 	// written to the device. Values read from the device are never written back
 	// (echo suppression), and a tag change waiting to be written is not
 	// overwritten by a read. The device's value is read first after a reconnect.
+	// Only a change of value or force is written: the tag going Bad while the
+	// device is out of reach is not, so its old value never lands on the device.
 	InOut
 )
 

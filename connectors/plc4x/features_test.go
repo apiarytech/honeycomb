@@ -81,6 +81,40 @@ func TestOutputsAreWrittenOnConnectAndOnChange(t *testing.T) {
 	}
 }
 
+// Forcing an output, changing its force value and releasing it each change
+// what the device must hold, though the tag's own value stays the same.
+func TestForcedOutputIsWritten(t *testing.T) {
+	server := startModbusServer(t)
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "Valve", honeycomb.TypeINT, plc.INT(5))
+
+	c, err := New(db, []Connection{{
+		Name: "sim", URL: "modbus-tcp://" + server.addr(), Interval: 50 * time.Millisecond,
+		Bindings: []Binding{{Tag: "Valve", Address: "holding-register:7:INT", Direction: Output}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, c)
+	waitFor(t, func() bool { return server.get(6) == 5 })
+
+	if _, err := db.SetTagForceValue("Valve", plc.INT(20)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SetTagForced("Valve", true); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return server.get(6) == 20 })
+	if _, err := db.SetTagForceValue("Valve", plc.INT(30)); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return server.get(6) == 30 })
+	if _, err := db.SetTagForced("Valve", false); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, func() bool { return server.get(6) == 5 })
+}
+
 func TestInOutSuppressesEchoes(t *testing.T) {
 	server := startModbusServer(t)
 	server.set(7, 7)
@@ -120,6 +154,50 @@ func TestInOutSuppressesEchoes(t *testing.T) {
 	if n := server.writeCount(); n != 1 {
 		t.Errorf("device change echoed back: %d writes, want 1", n)
 	}
+}
+
+// An InOut tag whose quality goes Bad while the device is out of reach has not
+// been changed: once the device answers its value is read, and the tag's old
+// value (here the zero it was made with) is not written over it. On a machine
+// that would be an unplanned move to wherever the old value points.
+func TestInOutQualityChangeIsNotWritten(t *testing.T) {
+	oldLost, oldReq := lostAfter, requestTimeout
+	lostAfter, requestTimeout = 300*time.Millisecond, 100*time.Millisecond
+	t.Cleanup(func() { lostAfter, requestTimeout = oldLost, oldReq })
+	server := startModbusServer(t)
+	server.set(7, 7)
+	server.setMute(true)
+	db := honeycomb.NewTagDatabase()
+	addTag(t, db, "Setpoint", honeycomb.TypeINT, plc.INT(0))
+
+	c, err := New(db, []Connection{{
+		Name: "sim", URL: "modbus-tcp://" + server.addr(), Interval: 50 * time.Millisecond,
+		Bindings: []Binding{{Tag: "Setpoint", Address: "holding-register:8:INT", Direction: InOut}},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	run(t, c)
+
+	waitFor(t, func() bool { q, _ := db.GetTagQuality("Setpoint"); return q == honeycomb.QualityBad })
+	server.setMute(false)
+	waitFor(t, func() bool { q, _ := db.GetTagQuality("Setpoint"); return q == honeycomb.QualityGood })
+	time.Sleep(200 * time.Millisecond)
+	if n, got := server.writeCount(), server.get(7); n != 0 || got != 7 {
+		t.Fatalf("device holds %d after %d writes, want 7 and none", got, n)
+	}
+	if v := tagValue(db, "Setpoint"); v != plc.INT(7) {
+		t.Fatalf("tag holds %v, want the device's 7", v)
+	}
+
+	// A program change made while the device is out of reach still reaches it.
+	server.setMute(true)
+	time.Sleep(lostAfter + 500*time.Millisecond)
+	if err := db.SetTagValue("Setpoint", plc.INT(9)); err != nil {
+		t.Fatal(err)
+	}
+	server.setMute(false)
+	waitFor(t, func() bool { return server.get(7) == 9 })
 }
 
 func TestPendingWriteWinsOverRead(t *testing.T) {
